@@ -98,6 +98,69 @@ def pid_alive(pid):
         kernel.CloseHandle(handle)
 
 
+class EndTests(unittest.TestCase):
+    """How a job of the bar ended is told once, before its row goes."""
+
+    def setUp(self):
+        self.center = _setup.shared('app.work').Center()
+        self.addCleanup(self.center.close)
+        self.told = []
+        self.center.subscribe_ends(lambda handle: self.told.append(('end', handle.id, handle.state,
+                                                                  [row['id'] for row in self.center.rows()])))
+        self.center.subscribe(lambda: self.told.append(('rows', [row['id'] for row in self.center.rows()])))
+
+    def pump_until_over(self, handle):
+        end = time.monotonic() + 10
+        while handle.active and time.monotonic() < end:
+            self.center.pump()
+            time.sleep(.005)
+        self.assertFalse(handle.active)
+        self.center.pump()
+
+    def assert_end(self, handle, state):
+        ends = [event for event in self.told if event[0] == 'end']
+        self.assertEqual(ends, [('end', handle.id, state, [handle.id])])        # once, its row still there
+        self.assertEqual(self.told[-1], ('rows', []))                           # then the row goes
+
+    def test_done(self):
+        answered = []
+        self.center.subscribe_ends(lambda handle: answered.append('end'))
+        handle = self.center.submit(return_value, (42,), name='fake-done',
+                                    on_event=lambda event: answered.append(event['kind']))
+        self.pump_until_over(handle)
+        self.assert_end(handle, 'done')
+        self.assertEqual(answered[-2:], ['end', 'completed'])                   # before the job's own answer
+
+    def test_cancelled(self):
+        handle = self.center.submit(wait_for_cancel, (), name='fake-cancelled')
+        handle.cancel()
+        handle.cancel()
+        self.assert_end(handle, 'cancelled')
+
+    def test_failed(self):
+        handle = self.center.submit(fail, (), name='fake-failed')
+        self.pump_until_over(handle)
+        self.assert_end(handle, 'failed')
+        self.assertIn('synthetic failure', handle.error)
+
+    def test_an_adopted_job_says_how_it_ended(self):
+        for arguments, state in (((), 'done'), (('failed',), 'failed'), (('cancelled',), 'cancelled')):
+            with self.subTest(state=state):
+                self.told.clear()
+                handle = self.center.adopt('Export')
+                handle.end(*arguments)
+                handle.end()                    # already over: nothing more
+                self.center.pump()
+                self.assert_end(handle, state)
+        with self.assertRaises(ValueError):
+            self.center.adopt('Export').end('finished')
+
+    def test_nothing_is_told_of_the_jobs_close_drops(self):
+        self.center.adopt('Export')
+        self.center.close()
+        self.assertEqual([event for event in self.told if event[0] == 'end'], [])
+
+
 class WorkTests(unittest.TestCase):
     def finish(self, job):
         end = time.monotonic() + 10
@@ -189,6 +252,31 @@ class CenterTests(unittest.TestCase):
         self.assertEqual(old.status, 'cancelled')
         self.assertFalse(pid_alive(old.pid))
         self.assertFalse(pid_alive(new.pid))
+
+    def test_external_work_reports_remaining_time_and_cancels_once(self):
+        cancelled, changes = [], []
+        self.center.subscribe(lambda: changes.append(self.center.rows()))
+        first = self.center.adopt('Reading', slot='input', cancel=lambda: cancelled.append(True))
+        first.progress(0, 100, 'Opening')
+        self.now = 6
+        first.progress(60, 100, 'Reading')
+        self.center.pump()
+        self.assertAlmostEqual(changes[-1][0]['left'], 4)
+        second = self.center.adopt('Saving', slot='input')
+        self.assertFalse(self.center.rows()[1]['cancellable'])
+        self.center.changed(('file',))
+        self.assertTrue(second.busy)
+        first.cancel()
+        first.cancel()
+        self.assertEqual(cancelled, [True])
+        first.progress(70, 100)
+        self.center.pump()
+        self.assertEqual([row['id'] for row in changes[-1]], [second.id])
+        second.cancel()
+        self.assertTrue(second.busy)
+        second.end()
+        self.center.pump()
+        self.assertEqual(changes[-1], [])
 
     def test_queued_input_is_built_after_the_last_change(self):
         value = ['original']
@@ -293,7 +381,7 @@ class CenterTests(unittest.TestCase):
     def test_progress_and_partials_are_delivered_in_budgeted_turns(self):
         handle = self.submit(partial_results)
         self.assertTrue(self.wake.wait(10))
-        self.until(lambda: not handle._run.thread.is_alive(), pump=False)
+        self.until(lambda: handle._run.ended.is_set(), pump=False)
         self.assertTrue(self.center.pump(budget=0))
         self.assertEqual(self.center.rows()[0]['fraction'], .75)
         self.assertIs(self.center.find(handle.id), handle)

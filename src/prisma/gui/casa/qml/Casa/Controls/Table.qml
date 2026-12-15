@@ -7,7 +7,8 @@ import Casa.Theme
 //
 // columns: [{key, title, unit, numeric, weight, minWidth, chars, wrap, sortable, sortKey}]
 //   a column is at least `minWidth` px wide (or `chars` characters of the body text, 8 when neither is given) and takes
-//   its `weight` of the room left; when the minimums do not fit, the table scrolls sideways and only the columns in
+//   its `weight` of the room left (1 when not given; 0: only its least width, a short number as the notes' N., Daniel
+//   27/11/2026); when the minimums do not fit, the table scrolls sideways and only the columns in
 //   view are made (the annual matrices of 366 days). A text too long ends with dots and is whole in the tooltip;
 //   `wrap: true` lets it go on more lines instead (the row grows with the cells in view).
 // model: a JS array of objects, or a live model (QAbstractListModel, ListModel: the columns' keys are its roles; it
@@ -17,8 +18,7 @@ import Casa.Theme
 // selection (docs/quick/regole.md, R529): with selectionMode "multiple" a click starts again with that row, Shift+click
 //   adds, Ctrl+click toggles; "single" (the default) keeps one row; "none" none. Indices are always of the model.
 // variant: "card" (on a card) or "view" (on the ground of a view: the results).
-// The bar keeps its lane (R520, `room`), the rows dissolve under heading and total (EdgeFades), the ends rebound
-// (M.ScrollBar's Rebound).
+// The bar keeps its lane (R520, `room`), the rows dissolve under heading and total (EdgeFades).
 // framed: the table in its own outline, Theme.radius.CONTROL round, as a list (R555, Daniel 14/11/2026: «agli angoli
 //   arrotondati manca il contorno, i due in alto (l'intestazione ci dipinge sopra) e quello in basso a sinistra (le righe
 //   ci dipingono sopra)»): the outline is drawn above heading, rows, fades and total, and the square corners outside
@@ -115,7 +115,8 @@ Surface {
     Menu {
         id: valueMenu
         onAboutToShow: { rowCommands.begin(); textEditing.activateMenu(rowCommands, valueMenu) }
-        onClosed: { textEditing.deactivateMenu(valueMenu); rowCommands.end() }
+        onClosed: { textEditing.deactivateMenu(valueMenu); rowCommands.end(); endLater.ask() }
+        property Later endLater: Later { onTriggered: rowCommands.finishEnd() }
         readonly property bool targetAvailable: root.visible && root.enabled
         onTargetAvailableChanged: if (!targetAvailable) close()
         MenuItem { text: textEditing.labels.cell; enabled: cellCommands.allowed("copy"); onTriggered: cellCommands.execute("copy") }
@@ -131,7 +132,7 @@ Surface {
     readonly property var widths: {
         const mins = columns.map(col => _minWidth(col))
         const least = mins.reduce((a, b) => a + b, 0)
-        const weights = columns.map(col => col.weight || 1)
+        const weights = columns.map(col => col.weight ?? 1)
         const sum = Math.max(1e-6, weights.reduce((a, b) => a + b, 0))
         const extra = Math.max(0, available - least)
         return mins.map((m, i) => m + extra * weights[i] / sum)
@@ -303,7 +304,7 @@ Surface {
             objectName: root.rowName ? root.rowName + source : ""
             width: root.contentWidth
             height: Math.max(root.rowHeight, cells.tallest + Theme.space.S)
-            color: root.isSelected(source) ? Theme.colors.select_bg : hover.hovered ? Theme.colors.hover : "transparent"
+            color: ControlMetrics.rowFill(root.isSelected(source), hover.hovered, true)
             Accessible.role: Accessible.Row
             Accessible.selected: root.isSelected(source)
             Accessible.name: root.columns.map(col => root.cell(rowData, col)).join(", ")
@@ -318,7 +319,7 @@ Surface {
                     Cell { required property int index
                         column: root.firstColumn + index
                         objectName: root.cellName ? root.cellName + row.source + "-" + column : ""
-                        height: parent.height; verticalAlignment: Text.AlignVCenter
+                        height: parent ? parent.height : 0; verticalAlignment: Text.AlignVCenter     // no parent yet while it is made
                         text: root.cell(row.rowData, spec)
                         textStyle: typeof root.emphasis === "function" && row.rowData && root.emphasis(row.rowData, spec) ? "strong" : "body"
                         onImplicitHeightChanged: cells.measure()
@@ -357,7 +358,7 @@ Surface {
         Repeater { model: root.summary ? 0 : root.columnsInView
             Cell { required property int index
                 column: root.firstColumn + index; headed: true
-                height: parent.height; verticalAlignment: Text.AlignVCenter
+                height: parent ? parent.height : 0; verticalAlignment: Text.AlignVCenter     // no parent yet while it is made
                 textStyle: "strong"; text: root.total ? root.cell(root.total, spec) : "" }
         }
     }

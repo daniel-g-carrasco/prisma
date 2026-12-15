@@ -13,10 +13,22 @@ Item {
     property real borderWidth: Theme.line.HAIR
     property alias border: frame.border
     readonly property color frameInk: frame.border.color
+    // A view whose frame met the card keeps its scrollbar inside the card.
+    readonly property bool innerLane: edgeToEdge || frameThickness > 0
     readonly property real frameThickness: frame.border.width
     property bool frameVisible: true
+    property bool maskContent: true
+    property bool keepMaskOnResize: false
+    readonly property bool edgeToEdge: {
+        for (let up = parent; up; up = up.parent) {
+            if (up.flushZone !== undefined) return up.flushZone
+            if (up.surfaceKind !== undefined) break
+        }
+        return false
+    }
+    readonly property bool needsMask: maskContent && !edgeToEdge && !sharesSurface
     property bool rounded: true
-    readonly property real radius: !rounded ? 0 : surfaceKind === "card" ? Theme.radius.CARD
+    readonly property real radius: !rounded || edgeToEdge ? 0 : surfaceKind === "card" ? Theme.radius.CARD
                                   : surfaceKind === "view" ? Theme.radius.CONTROL : Theme.radius.CONTROL
     default property alias surfaceData: contents.data
     property Item contentItem: contents
@@ -52,7 +64,7 @@ Item {
         && ancestorSurface !== null && ancestorSurface.contentItem !== null
         && ancestorSurface.contentItem.children.length === 1 && ancestorSurface.contentItem.children[0] === root
     readonly property int rasterRevision: raster ? raster.revision : 0
-    readonly property bool rasterReady: !software || sharesSurface || (raster !== null && raster.settled)
+    readonly property bool rasterReady: !software || !needsMask || (raster !== null && raster.settled)
     property Item nativeOwner: null
     // Virtualized views can publish one explicit changed() signal instead of
     // observing every transient cell property. Composition stays identical.
@@ -75,12 +87,14 @@ Item {
         const siblings = Array.from(owner.children)
         for (const item of siblings) if (item !== root && item !== deck) item.parent = contents
     }
-    // a later adoption reaches a surface already destroyed when its popup goes at once (Quotario 21/11/2026: TypeError in
-    // the logs): the closure keeps `life`, which says whether the surface is still there
-    property var life: ({alive: true})
-    Component.onDestruction: life.alive = false
+    // A popup's frame (Popup, Menu, Dialog) adopts its popup's items a turn later, when the popup has made them
+    // (adoptSoon), and again whenever they change. A later adoption must not reach a surface already destroyed when its
+    // popup goes at once (Quotario 21/11/2026: TypeError in the logs): the turn later is the surface's own (Later), and
+    // goes with it
+    function adoptSoon() { adoptLater.ask() }
+    Later { id: adoptLater; onTriggered: root.adoptSiblings(root.nativeOwner || root.parent) }
     Connections { target: root.nativeOwner
-        function onChildrenChanged() { const life = root.life; Qt.callLater(() => { if (life.alive) root.adoptSiblings(root.nativeOwner) }) }
+        function onChildrenChanged() { adoptLater.ask() }
     }
     onContentItemChanged: if (contentItem !== contents) placeSlot(contentItem, 0)
     onContentHostChanged: if (contentItem !== contents) placeSlot(contentItem, 0)
@@ -106,11 +120,11 @@ Item {
         readonly property QtObject revisionSource: root.revisionSource
         Item {
             id: contents
+            clip: !root.needsMask
             anchors.fill: parent
-            opacity: root.software && !root.sharesSurface ? 0 : 1
-            // while a border is dragged the mask's texture is not made again at every width (as large as the surface,
-            // twice at scale 2): the frame covers the corners until the release (21/11/2026, measured on the Dell)
-            layer.enabled: !root.software && !root.sharesSurface && !ControlMetrics.resizing
+            opacity: root.software && root.needsMask ? 0 : 1
+            // Flush content meets the corners throughout a drag. Inset cards can defer their texture until release.
+            layer.enabled: !root.software && root.needsMask && (root.keepMaskOnResize || !ControlMetrics.resizing)
             layer.effect: ShaderEffect {
                 readonly property size area: Qt.size(width, height)
                 readonly property real radius: root.radius
@@ -123,10 +137,11 @@ Item {
                 fragmentShader: "surface.frag.qsb"
             }
         }
-        RasterSurface { id: raster; anchors.fill: parent; visible: root.software && !root.sharesSurface
-            source: visible ? contents : null }
+        // Keep ownership of the source while hidden; the raster itself only captures when visible.
+        RasterSurface { id: raster; anchors.fill: parent
+            source: root.software && root.needsMask ? contents : null; visible: source !== null }
         // The frame is a sibling above the entire content, including opaque slots.
         Rectangle { id: frame; anchors.fill: parent; color: "transparent"; radius: root.radius; visible: root.frameVisible
-            border.color: root.borderColor; border.width: root.borderWidth; z: 1000000 }
+            border.color: root.borderColor; border.width: root.edgeToEdge ? 0 : root.borderWidth; z: 1000000 }
     }
 }

@@ -15,7 +15,8 @@ QtObject {
     signal synced()
     readonly property ListModel model: ListModel {}
     // At the end of this turn: delegates made during the binding's own update would read it back, a binding loop.
-    onRowsChanged: Qt.callLater(sync)
+    onRowsChanged: syncLater.ask()
+    readonly property Later syncLater: Later { onTriggered: root.sync() }
     function sync() {
         const seen = {}, wanted = rows.map(row => {
             const key = String(keyOf(row)); seen[key] = (seen[key] || 0) + 1

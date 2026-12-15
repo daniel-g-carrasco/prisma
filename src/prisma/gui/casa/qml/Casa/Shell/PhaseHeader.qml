@@ -11,11 +11,22 @@ Item {
     property bool fileOpen: false
     property bool dirty: false          // R537: something to save, the dot on File (VS Code's on a tab, study 38)
     property string selectedTool: "select"
-    property string barMode: "under"
+    property string preferredMode: "under"
+    readonly property string barMode: modeFor(phase)
+    // Fit each toolbar to its own groups, regardless of which tab Qt notifies first.
+    function modeFor(key) {
+        const mode = preferredMode
+        return mode !== "small" && layoutNeeds[mode]?.[key] > width - 2*pad ? "small" : mode
+    }
     property bool barVisible: !fileOpen
     property var phases: shell.phases
     property int currentIndex: Math.max(0, phases.findIndex(p => p.id === phase))
     property var metrics: shell.metrics
+    function rowFor(key) {
+        const index = controller.pages.findIndex(page => page.id === key)
+        return index >= 0 ? phaseRows.itemAt(index) : null
+    }
+    function barFor(key) { return rowFor(key)?.bar }
     // The corner controls have a 4 px bottom margin in Widgets: their row is
     // 34 px, with the 32 px tab bar aligned to its bottom.
     property real rowHeight: metrics.tabHeight + Theme.space.XXS
@@ -39,16 +50,25 @@ Item {
     function nameGap(p) { const revision = Theme.revision
         return Math.max(0, pad - Theme.line.HAIR - Math.max(0, nameMetrics.tightBoundingRect(phaseTitle(p)).x)) }
     // A page without a number (Page.numbered false) has no disc: its tab is its name between the two margins
-    property var widths: phases.map(p => 2*pad + (p.number !== "" ? metrics.badge + nameGap(p) : 0) + Math.ceil(Theme.measureText(phaseTitle(p), "strong", false).width))
-    property bool compact: width < fileWidth + widths.reduce((a,b) => a+b, 0) + tailWidth
+    function fullWidth(p) {
+        return 2*pad + (p.numbered ? metrics.badge + nameGap(p) : 0)
+            + Math.ceil(Theme.measureText(phaseTitle(p), "strong", false).width)
+    }
+    readonly property var widths: {
+        const measured = Object.create(null)
+        for (const page of controller.pages) measured[page.id] = fullWidth(page)
+        return measured
+    }
+    // Decide compactness once for all registered tabs. Adding an optional
+    // tail must not collapse the labels already on screen.
+    readonly property real tabsWidth: Object.values(widths).reduce((a,b) => a+b, 0)
+    property bool compact: width < fileWidth + tabsWidth + tailWidth
     readonly property real dotWidth: Math.ceil(Theme.measureText("·", "control", false).width)
-    function tabWidth(i) { return compact && i !== currentIndex ? (phases[i].number !== "" ? metrics.badge : dotWidth) + 2*pad+(stalePhases.includes(phases[i].id) ? Theme.space.M+dotWidth : 0) : widths[i] }
+    function tabWidth(i) { return compact && i !== currentIndex ? (phases[i].number !== "" ? metrics.badge : dotWidth) + 2*pad+(stalePhases.includes(phases[i].id) ? Theme.space.M+dotWidth : 0) : widths[phases[i].id] }
     // services['page_tabs'] 'several': with one page the row shows File alone and the bar is a plain card
     readonly property bool tabsShown: shell.pageTabs
     // A page off (Page.enabled false) does not open: the wheel passes over it
     function usable(i) { return phases[i].enabled !== false }
-    // The reason of a command that is off, under its tooltip (R564: the same words beside it in the menus)
-    function withNote(tip, command) { const note=shell.commandNote[command] || ""; return note ? (tip ? tip+"\n"+note : note) : tip }
     function tabX(i) { let x=fileWidth; for(let j=0;j<i;j++) x+=tabWidth(j); return x }
     // The tool in hand a command stands for, "" for a command run once (docs/design/sistema-grafico.md §4: only a mode
     // goes on a split button's face)
@@ -66,50 +86,92 @@ Item {
         const need=word+Theme.bar.PAD+(mode==="beside" ? Theme.bar.ICON.beside+Theme.bar.WORD_GAP : 0)
         return Math.max(mode==="under" ? Theme.bar.WORD_MIN : 0,Math.ceil(need/Theme.bar.STEP[mode])*Theme.bar.STEP[mode])
     }
+    // The same slots decide where each button is drawn and when its entire group fits.
+    function planGroup(group, mode) {
+        const compact = mode === "small", spec = compact ? (group.small || {}) : {}
+        const labels = spec.labels || [], families = spec.families || []
+        const columns = [], slots = [], familyWidths = []
+        let column = null
+        for (const tool of group.tools) {
+            // Command.large: the large button with the icon alone in every form (the Edit switch); the small form makes it
+            // for a group of one command and for the group's `span`
+            const tall = !!tool.large || (compact && (group.tools.length === 1 || tool.command === spec.span))
+            const family = families.findIndex(ids => ids.includes(tool.command))
+            const alias = (spec.names || {})[tool.command] || ""
+            const named = !tool.large && (labels.includes(tool.command) || alias !== "")
+            const faceMode = tall ? "icons" : mode
+            let width = commandWidth(tool, faceMode)
+            if (named) {
+                const icon = tall ? Theme.bar.ICON.icons : Theme.icon.CONTROL
+                const word = Math.max(...faceWords(tool).map((name, i) => i === 0 && alias ? alias : name).map(w => Math.ceil(Theme.measureText(w, "secondary", true).width)))
+                width = Math.max(width, icon + Theme.bar.WORD_GAP + word + 2 * Theme.space.XS)
+            }
+            if (!compact || !column || column.closed || tall || column.family !== family) {
+                column = {family, slots: [], face: 0, strip: 0, closed: false}
+                columns.push(column)
+            }
+            const slot = {y: column.slots.length * (smallSize + Theme.bar.GAP), tall, named, alias, mode: faceMode}
+            slots.push(slot)
+            column.slots.push(slot)
+            column.face = Math.max(column.face, width)
+            column.strip = Math.max(column.strip, tool.more.length ? Theme.bar.STRIP : 0)
+            column.closed = tall || column.slots.length === 2
+            if (family >= 0) familyWidths[family] = Math.max(familyWidths[family] || 0, width)
+        }
+        let width = 0
+        for (const col of columns) {
+            if (width) width += Theme.bar.GAP
+            const face = col.family < 0 ? col.face : familyWidths[col.family]
+            for (const slot of col.slots) { slot.x = width; slot.face = face }
+            width += face + col.strip
+        }
+        return {width, slots}
+    }
+    readonly property var barPlans: {
+        const plans = {}
+        for (const mode of ["under", "beside", "icons", "small"]) {
+            plans[mode] = {}
+            for (const phase of phases) plans[mode][phase.id] = phase.groups.map(g => planGroup(g, mode))
+        }
+        return plans
+    }
+    readonly property real naturalGroupWidth: {
+        const plans = barPlans[barMode]?.[phases[currentIndex]?.id] || []
+        return plans.reduce((sum, p) => sum + p.width, 0) + Math.max(0, plans.length - 1) * separatorWidth
+    }
+    readonly property real separatorWidth: Theme.line.HAIR + 2 * Theme.bar.GROUP_AIR
     readonly property var layoutNeeds: {
-        const result={}
-        for(const mode of ["under","beside","icons","small"]) {
-            result[mode]={}
-            for(const phase of phases) {
-                let width=2*Theme.space.XS+Math.max(0,phase.groups.length-1)*(Theme.line.HAIR+2*Theme.bar.GROUP_AIR)
-                for(const group of phase.groups) {
-                    const row=mode==="small" ? smallRow(group.tools)
-                        : group.tools.reduce((sum,t)=>sum+commandWidth(t,mode)+(t.more.length ? Theme.bar.STRIP : 0),0)+Math.max(0,group.tools.length-1)*Theme.bar.GAP
-                    width+=mode==="beside" ? row : Math.max(row,Theme.measureText(group.title,"group",true).width)
-                }
-                result[mode][phase.id]=width
+        const needs = {}
+        for (const mode of Object.keys(barPlans)) {
+            needs[mode] = {}
+            for (const phase of phases) {
+                const groups = barPlans[mode][phase.id]
+                needs[mode][phase.id] = 2 * Theme.space.XS + Math.max(0, groups.length - 1) * separatorWidth
+                    + groups.reduce((sum, group) => sum + group.width, 0)
             }
         }
-        return result
+        return needs
     }
-    // G5 (Daniel 21/11/2026, docs/28-barra-piccola.md): the small form, the commands of a group in columns of two from the
-    // top, each column as wide as its widest button; when the groups do not fit the last ones go into «More»
-    // (PhaseMore), from the right
-    function smallRow(tools) {
-        if(tools.length===1) return commandWidth(tools[0],"icons")+(tools[0].more.length ? Theme.bar.STRIP : 0)
-        let width=0
-        for(let at=0; at<tools.length; at+=2) {
-            const column=tools.slice(at,at+2).map(t=>commandWidth(t,"small")+(t.more.length ? Theme.bar.STRIP : 0))
-            width+=Math.max(...column)+(at>0 ? Theme.bar.GAP : 0)
-        }
-        return width
-    }
-    function smallGroup(group) { return Math.max(smallRow(group.tools),Theme.measureText(group.title,"group",true).width) }
     readonly property real moreWidth: Math.ceil(Math.max(Theme.bar.WORD_MIN,Theme.measureText(shell.words.more || "","secondary",true).width+Theme.bar.PAD)
                                                 /Theme.bar.STEP.under)*Theme.bar.STEP.under
-    // how many groups of the open page stand on the bar of small buttons; the others are in «More»
-    readonly property int smallShown: {
-        const groups=phases.length ? phases[currentIndex].groups : []
-        if(barMode!=="small") return groups.length
-        const room=toolbar.width, sep=Theme.line.HAIR+2*Theme.bar.GROUP_AIR
-        let used=0
-        for(let i=0;i<groups.length;i++) {
-            const next=used+(i>0 ? sep : 0)+smallGroup(groups[i])
-            const tail=i<groups.length-1 ? sep+moreWidth : 0
-            if(next+tail>room && i>0) return i
-            used=next
+    // a group with a large command (Command.large) never goes to «More»: its room is kept first
+    function pinnedGroup(group) { return !!group && group.tools.some(t => !!t.large) }
+    // how many groups of the open page stand on the bar of small buttons, the pinned ones apart; the others are in «More»
+    readonly property int smallShown: shownGroups(phase, barMode, phases[currentIndex]?.groups ?? [])
+    function shownGroups(key, mode, groups) {
+        if (mode !== "small") return groups.length
+        const plans = barPlans.small[key] || []
+        const total = plans.reduce((sum, p) => sum + p.width, 0) + Math.max(0, plans.length - 1) * separatorWidth
+        if (total <= toolbar.width) return plans.length
+        let used = moreWidth
+        for (let i = 0; i < plans.length; ++i)
+            if (pinnedGroup(groups[i])) used += separatorWidth + plans[i].width
+        for (let i = 0; i < plans.length; ++i) {
+            if (pinnedGroup(groups[i])) continue
+            used += separatorWidth + plans[i].width
+            if (used > toolbar.width) return i
         }
-        return groups.length
+        return plans.length
     }
     signal phaseChosen(string phase)
     signal fileRequested()
@@ -121,12 +183,11 @@ Item {
     // not grow either): the small square is half of it, never under Theme.bar.ICON.under (24, WCAG 2.2, 2.5.8)
     readonly property real wordHeight: Theme.bar.ICON.under + Math.round(Theme.measureText("Ag", "strong", true).height) + 2*Theme.space.XS + Theme.space.XXS
     readonly property real smallSize: Math.max(Theme.bar.ICON.under, Math.floor((wordHeight - Theme.bar.GAP)/2))
-    readonly property real toolsHeight: barMode === "under" ? wordHeight
-        : barMode === "small" ? Math.max(wordHeight, 2*smallSize + Theme.bar.GAP) : Theme.bar.HEIGHT
-    property real buttonHeight: barMode === "small" ? smallSize : toolsHeight
-    // a group of one command in the small form: its button as in the icons alone, the height of the two rows (Daniel
-    // 22/11/2026); two or more: columns of two from the top
-    function lone(group) { return barMode === "small" && group.tools.length === 1 }
+    function heightFor(mode) {
+        return mode === "under" ? wordHeight
+            : mode === "small" ? Math.max(wordHeight, 2*smallSize + Theme.bar.GAP) : Theme.bar.HEIGHT
+    }
+    readonly property real toolsHeight: heightFor(barMode)
     property real groupHeight: toolsHeight + (barMode === "beside" ? 0 : Theme.space.XS + Math.round(Theme.measureText("Ag", "group", true).height))
     // R502: the bar's tools start ControlMetrics.inset from the card's left side and top, as the summary ends from its
     // right side; the tools' row is groupHeight + 1 tall, with the card's bottom padding under the groups' titles.
@@ -316,7 +377,7 @@ Item {
         // shadows of Production side by side), it goes above the plan (Workbench). Made while the bar is shown, so
         // that its need is known; seen only when it fits, or always where there are no views to stand above
         // (Production): there the part makes do with the room.
-        readonly property real room: toolbar.parent.width - 2 * toolbar.x - groups.width - Theme.space.XL
+        readonly property real room: toolbar.parent.width - 2 * toolbar.x - header.naturalGroupWidth - Theme.space.XL
         readonly property real need: item && item.need !== undefined ? item.need : 0
         readonly property bool fits: room >= Math.max(300 * Theme.type.BODY / 13, need) || (!header.trailingCanMove && room > 0)
         visible: header.barVisible && header.trailingSource.toString() !== "" && fits && status === Loader.Ready
@@ -325,6 +386,7 @@ Item {
     }
     Flickable {
         id: toolbar
+        Component.onCompleted: M.ControlMetrics.watchTouchpad(this)
         objectName: "phaseToolbar"
         visible: header.barVisible
         x: header.pad; y: header.rowHeight + header.pad
@@ -333,20 +395,51 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         Item {
             id: groups
-            width: { const row=phaseRows.itemAt(header.currentIndex); return row ? row.implicitWidth : 0 }
+            width: { const row=header.rowFor(header.phase); return row ? row.implicitWidth : 0 }
             height: toolbar.height
             // One row of groups for each phase, built once and shown for its phase (06/11/2026): a change of phase
             // used to build the bar again, 35-42 items each time.
             Repeater {
                 id: phaseRows
-                model: header.phases
+                // Showing a conditional tab must not discard the tools on every other page.
+                model: controller.pages
                 delegate: Row {
                     id: phaseGroups
                     required property var modelData
-                    required property int index
-                    readonly property var phaseGroupsList: modelData.groups
                     readonly property string phaseId: modelData.id
-                    M.PhaseFade { current: phaseGroups.index === header.currentIndex; leaving: phaseGroups.modelData.id === header.leavingPhase }
+                    readonly property var groups: header.phases.find(p => p.id === phaseId)?.groups ?? []
+                    property var phaseGroupsList: []
+                    onGroupsChanged: {
+                        // Only the catalogue can change the definitions. State comes from each command.
+                        if (JSON.stringify(groups) !== JSON.stringify(phaseGroupsList)) phaseGroupsList = groups
+                    }
+                    // Keep the bar on first use or after the window has prepared this page at idle.
+                    readonly property alias bar: groupLoader
+                    readonly property bool shownNow: phaseId === header.phase
+                    // A long toolbar can need compact buttons while the next one has ample space.
+                    // Keep the last layout of each hidden toolbar, including its grouped buttons.
+                    property string mode: "under"
+                    Binding on mode {
+                        when: phaseGroups.shownNow || !phaseGroups.built
+                        value: header.modeFor(phaseGroups.phaseId)
+                        restoreMode: Binding.RestoreNone
+                    }
+                    readonly property int fitted: header.shownGroups(phaseId, mode, phaseGroupsList)
+                    readonly property real toolHeight: header.heightFor(mode)
+                    readonly property real buttonHeight: mode === "small" ? header.smallSize : toolHeight
+                    property bool built: false
+                    Component.onCompleted: if (shownNow) built = true
+                    onShownNowChanged: if (shownNow) built = true
+                    M.PhaseFade { current: phaseGroups.shownNow; leaving: phaseGroups.modelData.id === header.leavingPhase }
+                    spacing: Theme.bar.GROUP_AIR
+            Loader {
+                id: groupLoader
+                objectName: "phaseBar_" + phaseGroups.phaseId
+                property bool preparing: false
+                asynchronous: preparing && !phaseGroups.shownNow
+                active: phaseGroups.built || preparing
+                onLoaded: phaseGroups.built = true
+                sourceComponent: Row {
                     spacing: Theme.bar.GROUP_AIR
             Repeater {
                 model: phaseGroups.phaseGroupsList
@@ -354,46 +447,58 @@ Item {
                     id: groupRow
                     required property var modelData
                     required property int index
-                    readonly property bool lone: header.lone(modelData)
-                    visible: header.barMode !== "small" || phaseGroups.index !== header.currentIndex || index < header.smallShown
+                    // A page taken away: barPlans loses its phase before the Repeater lets this row go.
+                    readonly property var plan: header.barPlans[phaseGroups.mode][phaseGroups.phaseId]?.[index]
+                        ?? header.planGroup(modelData, phaseGroups.mode)
+                    visible: phaseGroups.mode !== "small" || index < phaseGroups.fitted
+                             || header.pinnedGroup(modelData)
                     spacing: Theme.bar.GROUP_AIR
                     Column {
                         spacing: Theme.space.XS
-                        // G5: one row, or columns of two small buttons from the top
-                        Grid {
-                            flow: Grid.TopToBottom; rows: header.barMode === "small" ? 2 : 1
-                            height: header.toolsHeight
-                            rowSpacing: Theme.bar.GAP; columnSpacing: Theme.bar.GAP
+                        Item {
+                            width: groupRow.plan.width; height: phaseGroups.toolHeight
                             Repeater {
                                 model: modelData.tools
                                 delegate: Loader {
                                     id: toolLoader
+                                    required property int index
                                     required property var modelData
+                                    readonly property var slot: groupRow.plan.slots[index]
+                                    x: slot.x; y: slot.y
                                     property var family: [modelData].concat(modelData.more)
+                                    // Do not disable and repaint a hidden copy of the same command on every page.
+                                    property bool commandEnabled: true
+                                    Binding on commandEnabled {
+                                        when: phaseGroups.shownNow
+                                        value: commandStates[toolLoader.face.command]?.enabled !== false
+                                        restoreMode: Binding.RestoreNone
+                                    }
                                     property var face: !modelData.fixed ? (family.find(t=>header.toolMatches(t.command)) || modelData) : modelData
+                                    // R731: the face's command whose job runs (work.busyCommands): one reading for the plain and the split
+                                    // button
+                                    readonly property string busyTip: typeof work !== "undefined" && work !== null
+                                        ? work.busyCommands[face.command] || "" : ""
                                     sourceComponent: modelData.more.length ? splitTool : plainTool
-                                    // A button that is off takes no hover: its Loader shows the reason (Command.reason)
-                                    HoverHandler { id: offHover; enabled: !!toolLoader.item && !toolLoader.item.mainOn }
-                                    M.ToolTip { objectName: "offTip_" + toolLoader.modelData.command
-                                        text: header.withNote(toolLoader.modelData.more.length ? toolLoader.face.faceTip : toolLoader.face.tip, toolLoader.face.command)
-                                        visible: offHover.hovered && !!toolLoader.item && !toolLoader.item.mainOn && !!shell.commandNote[toolLoader.face.command]
-                                            && (!toolLoader.modelData.more.length || offHover.point.position.x < toolLoader.width - Theme.bar.STRIP) }
                                     Component {
                                         id: plainTool
                                         PhaseToolButton {
                                             objectName: "tool_" + toolLoader.modelData.command
-                                            readonly property bool mainOn: enabled
+                                            tipHost: toolLoader
+                                            disabledReason: commandStates[toolLoader.face.command]?.note || ""
+                                            Accessible.name: toolLoader.face.title
                                             primary: toolLoader.modelData.primary
-                                            text: toolLoader.face.label; iconName: shell.commandIcon[toolLoader.face.command] || toolLoader.face.icon
-                                            faceTip: toolLoader.face.tip; mode: groupRow.lone ? "icons" : header.barMode
-                                            busyTip: typeof work !== "undefined" && work !== null ? work.busyCommands[toolLoader.modelData.command] || "" : ""
-                                            height: groupRow.lone ? header.toolsHeight : header.buttonHeight
-                                            width: header.commandWidth(toolLoader.modelData, groupRow.lone ? "icons" : header.barMode)
-                                            enabled: !busy && toolLoader.modelData.enabled && shell.commandEnabled[toolLoader.modelData.command]!==false
+                                            large: !!toolLoader.modelData.large
+                                            text: toolLoader.slot.alias && toolLoader.face.command === toolLoader.modelData.command ? toolLoader.slot.alias : toolLoader.face.label; iconName: commandStates[toolLoader.face.command]?.currentIcon || toolLoader.face.icon
+                                            faceTip: toolLoader.face.tip; mode: toolLoader.slot.mode
+                                            inlineLabel: toolLoader.slot.named
+                                            busyTip: toolLoader.busyTip
+                                            height: toolLoader.slot.tall ? phaseGroups.toolHeight : phaseGroups.buttonHeight
+                                            width: toolLoader.slot.face
+                                            enabled: !busy && toolLoader.modelData.enabled && toolLoader.commandEnabled
                                             active: header.toolMatches(toolLoader.modelData.command) || (toolLoader.modelData.command==="tool_building" && header.selectedTool==="rectangle")
-                                                || shell.commandChecked[toolLoader.modelData.command]===true
-                                            Accessible.checkable: shell.commandChecked[toolLoader.modelData.command]!==undefined
-                                            Accessible.checked: shell.commandChecked[toolLoader.modelData.command]===true
+                                                || commandStates[toolLoader.modelData.command]?.checked===true
+                                            Accessible.checkable: commandStates[toolLoader.modelData.command]?.checked!==undefined
+                                            Accessible.checked: commandStates[toolLoader.modelData.command]?.checked===true
                                             onClicked: shell.trigger(toolLoader.modelData.command)
                                             // R23 F6: Plant's stale mark (header.staleMark) made here, not from Python
                                             Component.onCompleted: { if (toolLoader.modelData.command === "object_3d") header.objectTool = this; header.staleMark(this, toolLoader.modelData.command) }
@@ -403,16 +508,21 @@ Item {
                                         id: splitTool
                                         PhaseSplitButton {
                                             objectName: "tool_" + toolLoader.modelData.command
-                                            readonly property bool mainOn: mainEnabled
-                                            text: toolLoader.face.label; iconName: shell.commandIcon[toolLoader.face.command] || toolLoader.face.icon
-                                            tip: toolLoader.face.faceTip; stripTip: toolLoader.modelData.stripTip; mode: groupRow.lone ? "icons" : header.barMode
-                                            height: groupRow.lone ? header.toolsHeight : header.buttonHeight
-                                            width: header.commandWidth(toolLoader.modelData, groupRow.lone ? "icons" : header.barMode)+Theme.bar.STRIP
+                                            tipHost: toolLoader
+                                            disabledReason: commandStates[toolLoader.face.command]?.note || ""
+                                            fullName: toolLoader.face.title
+                                            text: toolLoader.slot.alias && toolLoader.face.command === toolLoader.modelData.command ? toolLoader.slot.alias : toolLoader.face.label; iconName: commandStates[toolLoader.face.command]?.currentIcon || toolLoader.face.icon
+                                            tip: toolLoader.face.faceTip; stripTip: toolLoader.modelData.stripTip; mode: toolLoader.slot.mode
+                                            busyTip: toolLoader.busyTip
+                                            inlineLabel: toolLoader.slot.named
+                                            height: toolLoader.slot.tall ? phaseGroups.toolHeight : phaseGroups.buttonHeight
+                                            width: toolLoader.slot.face+Theme.bar.STRIP
                                             enabled: toolLoader.modelData.enabled || toolLoader.modelData.more.some(t => t.enabled)
-                                            mainEnabled: toolLoader.face.enabled && shell.commandEnabled[toolLoader.face.command]!==false
-                                            active: header.toolMatches(toolLoader.face.command) || shell.commandChecked[toolLoader.face.command]===true
-                                            stripActive: toolLoader.family.some(t=>t.command!==toolLoader.face.command && (header.toolMatches(t.command) || shell.commandChecked[t.command]===true))
+                                            mainEnabled: !busyTip && toolLoader.face.enabled && toolLoader.commandEnabled
+                                            active: header.toolMatches(toolLoader.face.command) || commandStates[toolLoader.face.command]?.checked===true
+                                            stripActive: toolLoader.family.some(t=>t.command!==toolLoader.face.command && (header.toolMatches(t.command) || commandStates[t.command]?.checked===true))
                                             model: toolLoader.family
+                                            large: !!toolLoader.modelData.large
                                             onClicked: shell.trigger(toolLoader.face.command)
                                             onChosen: index => shell.trigger(toolLoader.family[index].command)
                                             Component.onCompleted: header.staleMark(this, toolLoader.modelData.command)
@@ -421,19 +531,34 @@ Item {
                                 }
                             }
                         }
-                        M.Label { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.title
-                            textStyle: "group"; condensed: true; visible: header.barMode !== "beside" }
+                        M.Label {
+                            id: caption
+                            objectName: "phaseTitle_" + (groupRow.modelData.tools[0]?.command || "")
+                            width: groupRow.plan.width
+                            textStyle: "group"; condensed: true; visible: phaseGroups.mode !== "beside"
+                            horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                            readonly property string fullName: groupRow.modelData.title
+                            text: fullMetrics.advanceWidth > width && groupRow.modelData.shortTitle
+                                  && shortMetrics.advanceWidth <= width ? groupRow.modelData.shortTitle : fullName
+                            Accessible.name: fullName
+                            TextMetrics { id: fullMetrics; font: caption.font; text: caption.fullName }
+                            TextMetrics { id: shortMetrics; font: caption.font; text: groupRow.modelData.shortTitle || "" }
+                            HoverHandler { id: titleHover }
+                            M.ToolTip { text: caption.fullName; visible: titleHover.hovered && (caption.truncated || caption.text !== caption.fullName) }
+                        }
                     }
                     Rectangle { visible: index < phaseGroups.phaseGroupsList.length-1
-                        width: Theme.line.HAIR; height: header.toolsHeight; color: Theme.colors.line_soft }
+                        width: Theme.line.HAIR; height: phaseGroups.toolHeight; color: Theme.colors.line_soft }
+                }
+            }
                 }
             }
                     PhaseMore {
-                        visible: header.barMode === "small" && phaseGroups.index === header.currentIndex
-                                 && header.smallShown < phaseGroups.phaseGroupsList.length
-                        width: header.moreWidth; height: header.toolsHeight
+                        visible: phaseGroups.mode === "small" && phaseGroups.shownNow
+                                 && phaseGroups.phaseGroupsList.slice(phaseGroups.fitted).some(g => !header.pinnedGroup(g))
+                        width: header.moreWidth; height: phaseGroups.toolHeight
                         label: shell.words.more || ""
-                        groups: visible ? phaseGroups.phaseGroupsList.slice(header.smallShown) : []
+                        groups: visible ? phaseGroups.phaseGroupsList.slice(phaseGroups.fitted).filter(g => !header.pinnedGroup(g)) : []
                     }
                 }
             }

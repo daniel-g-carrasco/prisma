@@ -14,8 +14,8 @@ class StartupTest(unittest.TestCase):
     def test_source_app_starts_in_english_and_can_use_italian(self):
         env = dict(os.environ, PYTHONPATH=str(_setup.ROOT / "src"), LANGUAGE="it")
         for options, language, title in (
-            ([], "en", "IFC viewer in development"),
-            (["--language", "it"], "it", "Visualizzatore IFC in sviluppo"),
+            ([], "en", "No IFC model open"),
+            (["--language", "it"], "it", "Nessun modello IFC aperto"),
         ):
             with self.subTest(language=language):
                 run = subprocess.run(

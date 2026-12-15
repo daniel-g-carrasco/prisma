@@ -12,12 +12,17 @@ Item {
     property int orientation: Qt.Vertical
     property string memoryKey: ""
     property real least: Theme.size.PANEL_MIN
-    readonly property real gap: Theme.layout.GAP
     readonly property real step: Theme.space.XL
     default property alias cards: holder.data
-    readonly property var shown: { const list = []; for (const c of holder.children) if (c.visible) list.push(c); return list }
+    // Qt propagates an ancestor's visibility one child at a time. Keep the last
+    // complete split until all cards have their own visibility back.
+    readonly property var shown: holder.cardsInUse
     readonly property bool across: orientation === Qt.Horizontal
-    readonly property real room: Math.max(0, (across ? width : height) - gap * Math.max(0, shown.length - 1))
+    readonly property real span: Math.max(0, across ? width : height)
+    readonly property int dividerCount: Math.max(0, shown.length - 1)
+    readonly property real gap: dividerCount ? Math.min(Theme.layout.GAP, span / dividerCount) : Theme.layout.GAP
+    readonly property real room: Math.max(0, span - gap * dividerCount)
+    readonly property real minimum: shown.length ? Math.min(Math.max(0, least), room / shown.length) : 0
     property var shares: []
     readonly property string sizeKey: memoryKey ? "split:" + memoryKey : ""
     function weights() {
@@ -25,56 +30,73 @@ Item {
         const list = shares.length === shown.length ? shares : kept && kept.length === shown.length ? kept : []
         return list.length ? list : shown.map(() => 1)
     }
-    function extents() {
+    readonly property var layout: {
         const w = weights(), sum = w.reduce((a, b) => a + b, 0) || 1
-        const out = w.map(v => Math.max(root.least, Math.round(room * v / sum)))
-        if (out.length) out[out.length - 1] = Math.max(0, room - out.slice(0, -1).reduce((a, b) => a + b, 0))
-        return out
-    }
-    function place() {
-        const sizes = extents()
+        let remaining = room
         let at = 0
-        shown.forEach((card, i) => {
-            if (across) { card.x = at; card.y = 0; card.width = sizes[i]; card.height = root.height }
-            else { card.x = 0; card.y = at; card.width = root.width; card.height = sizes[i] }
-            at += sizes[i] + root.gap
+        // Leave enough room for the following cards. The last one takes the exact remainder.
+        return w.map((weight, index) => {
+            const after = w.length - index - 1
+            const size = after ? Math.max(minimum, Math.min(remaining - after * minimum, Math.round(room * weight / sum)))
+                               : Math.max(0, remaining)
+            const slot = {start: at, size}
+            remaining -= size
+            at += size + gap
+            return slot
         })
-        handles.model = Math.max(0, shown.length - 1)
     }
+    function extents() { return layout.map(slot => slot.size) }
     // a divider moved: the two cards it parts share their room, each never under `least`
     function move(index, by) {
         const sizes = extents(), pair = sizes[index] + sizes[index + 1]
-        const first = Math.max(root.least, Math.min(pair - root.least, sizes[index] + by))
+        const first = Math.max(minimum, Math.min(pair - minimum, sizes[index] + by))
         const next = sizes.slice(); next[index] = first; next[index + 1] = pair - first
         shares = next
     }
     function keep() {
-        if (!sizeKey) return
+        if (!sizeKey || room <= 0) return
         const next = Object.assign({}, DialogSizes.sizes); next[sizeKey] = extents(); DialogSizes.sizes = next
     }
     function even() { shares = shown.map(() => 1); keep() }
-    function dividerAt(index) {
-        const sizes = extents()
-        let at = 0
-        for (let i = 0; i <= index; i++) at += sizes[i] + (i < index ? gap : 0)
-        return at
+    Item {
+        id: holder
+        anchors.fill: parent
+        property var cardsInUse: []
+        property bool watching: false
+        function updateCards() {
+            if (!visible || !watching) return
+            const list = []
+            for (const card of children) if (card.visible) list.push(card)
+            if (list.length !== cardsInUse.length || list.some((card, i) => card !== cardsInUse[i]))
+                cardsInUse = list
+        }
+        onVisibleChildrenChanged: updateCards()
+        onVisibleChanged: { watching = visible; updateCards() }
+        Component.onCompleted: { watching = visible; updateCards() }
     }
-    onWidthChanged: place()
-    onHeightChanged: place()
-    onSharesChanged: place()
-    onShownChanged: place()
-    Connections { target: DialogSizes; function onSizesChanged() { if (!root.shares.length) root.place() } }
-    Component.onCompleted: place()
-    Item { id: holder; anchors.fill: parent }
     Repeater {
-        id: handles
+        model: root.shown.length
+        Item {
+            id: geometry
+            required property int index
+            readonly property Item card: root.shown[index] ?? null
+            readonly property var slot: root.layout[index]
+            Binding { target: geometry.card; property: "x"; value: root.across ? geometry.slot?.start ?? 0 : 0 }
+            Binding { target: geometry.card; property: "y"; value: root.across ? 0 : geometry.slot?.start ?? 0 }
+            Binding { target: geometry.card; property: "width"; value: root.across ? geometry.slot?.size ?? 0 : root.width }
+            Binding { target: geometry.card; property: "height"; value: root.across ? root.height : geometry.slot?.size ?? 0 }
+        }
+    }
+    Repeater {
+        model: root.dividerCount
         SplitHandle {
             id: divider
             required property int index
             objectName: "splitDivider" + index
             orientation: root.across ? Qt.Vertical : Qt.Horizontal
-            x: root.across ? root.dividerAt(index) : 0
-            y: root.across ? 0 : root.dividerAt(index)
+            readonly property real at: root.layout[index + 1] ? root.layout[index + 1].start - root.gap : 0
+            x: root.across ? at : 0
+            y: root.across ? 0 : at
             width: root.across ? root.gap : root.width
             height: root.across ? root.height : root.gap
             activeFocusOnTab: true

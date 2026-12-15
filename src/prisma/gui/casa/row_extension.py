@@ -12,6 +12,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QFont, QTextLayout, QTextOption
 
+from .style.design import Motion
 from .surface import release_when_destroyed
 
 
@@ -28,8 +29,8 @@ class RowExtension(QObject):
         self.starts = {}
         self.slow = False
         self.animation = QVariantAnimation(self)
-        self.animation.setDuration(120)
-        self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.animation.setDuration(Motion.FAST)
+        self.animation.setEasingCurve(QEasingCurve.Type[Motion.EASE])
         self.animation.setStartValue(0.0)
         self.animation.setEndValue(1.0)
         self.animation.valueChanged.connect(self._frame)
@@ -55,6 +56,17 @@ class RowExtension(QObject):
         self.starts.clear()
         self.changed.emit()
 
+    @Slot('QStringList')
+    def discard(self, keys):
+        """Drop transitions for changed rows. Text measurements are keyed by their actual contents."""
+        changed = False
+        for key in keys:
+            changed |= self.heights.pop(key, None) is not None
+            self.starts.pop(key, None)
+            self.targets.pop(key, None)
+        if changed:
+            self.changed.emit()
+
     def transition(self, starts, targets, reduced=False, cost_ms=0):
         self.animation.stop()
         self.starts = {key: self.heights.get(key, value) for key, value in starts.items()}
@@ -63,6 +75,10 @@ class RowExtension(QObject):
             self.finish()
         else:
             self.animation.start()
+            # the first frame already has the start heights: a row that comes is not drawn whole before it grows.
+            # Not timed: that layout makes the new rows' cells, which the change costs with or without the motion
+            self.heights = {k: self.starts.get(k, v) for k, v in self.targets.items()}
+            self.changed.emit()
 
     def _frame(self, progress):
         start = time.perf_counter()

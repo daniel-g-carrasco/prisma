@@ -3,6 +3,9 @@ import QtQuick
 import Casa.Theme
 
 QtObject {
+    // a menu of the kit about to open, with what it hangs from (Menu.qml): a note open elsewhere closes, as for a click
+    // outside, also when the menu came from the keys (Daniel 27/11/2026, NotePopup)
+    signal menuOpening(var opener)
     readonly property real inset: Theme.space.S
     readonly property var pageSize: ({properties: {width: 380, height: 700}})
     readonly property real pageLeast: Theme.size.READING
@@ -22,10 +25,27 @@ QtObject {
     }
     readonly property real viewButton: 27
     readonly property real viewArrow: Theme.space.XL
+    // A row command and its split variant share the same leading square.
+    // In a table the compact tools leave air above and below their hit target.
+    readonly property real rowButtonMargin: Theme.space.XXS
+    readonly property real rowButtonSide: Theme.icon.CONTROL + 2 * Theme.space.XS
+    function rowButtonHeight(rowHeight) {
+        return Math.max(0, Math.min(rowButtonSide, rowHeight - 2 * rowButtonMargin))
+    }
+    function rowCommandWidth(available) {
+        return Math.max(0, Math.min(rowButtonSide, available - viewArrow))
+    }
+    function rowButtonTop(rowHeight) { return (rowHeight - rowButtonHeight(rowHeight)) / 2 }
     readonly property real viewPlainWidth: 19 + 2 * Theme.space.S
     readonly property real fieldInset: Theme.space.M + 2
     readonly property int arrowDepth: 4
+    readonly property real branchLine: 1.5
     readonly property real chevronBox: 20
+    // where the open arrow's point ends below the top of its box, its round end included (controls.py draws it
+    // down to 12.5 of 20 units with a 1.5 line): a line that leaves the point starts here (DataCell's twigs)
+    readonly property real chevronTip: chevronBox * 13.25 / 20
+    readonly property var previewForm: ({formWidth: 350, previewWidth: 390, stackedBelow: 600, previewHeight: 340})
+    readonly property real previewDialogWidth: previewForm.formWidth + previewForm.previewWidth + Theme.space.S + 2 * dialogPad
     readonly property real dialogPad: Theme.space.XL
     readonly property real dialogGap: Theme.space.M
     readonly property real dialogButtonGap: Theme.space.M
@@ -39,7 +59,36 @@ QtObject {
     readonly property var dialogWidth: ({narrow: 420, normal: 560, wide: 720, page: 1200})
     readonly property real scrollLane: Theme.size.SCROLLBAR
     readonly property real scrollGap: Theme.space.XXS
-    readonly property real wheelNotch: 72
+    // GTK 4 GtkScrolledWindow (surface units), GtkEventControllerScroll (velocity history).
+    readonly property bool linux: !!wheelClock && wheelClock.linux
+    readonly property bool touchpad: linux && !!wheelClock && wheelClock.touchpad
+    readonly property real touchpadScale: touchpad ? 2.5 : 1
+    readonly property int touchpadHistory: linux ? 150 : coastWithin
+    readonly property Component scrollingMaker: Component { Scrolling { } }
+    function watchTouchpad(view) {
+        if (linux) return scrollingMaker.createObject(view, {flickable: view, touchpadOnly: true})
+        return null
+    }
+    // R654, R741: how far a notch of the wheel (15 degrees) scrolls every area (Scrolling.qml): the system's lines a
+    // notch (Windows' setting, 3 by default) times wheelLine, what Qt's Flickable did over its content (measured
+    // 15/11/2026 and 22/11/2026, Qt 6.12: 72 px at 3 lines, 96 px at 4 on Daniel's PC)
+    readonly property real wheelLine: 24
+    readonly property real wheelNotch: Qt.styleHints.wheelScrollLines * wheelLine
+    // R741: the slowing down after a flick and after the touchpad's fingers leave, px/s², and the fastest flick, px/s
+    // (Qt's own, measured 22/11/2026); the fingers go on only if they moved in the last coastWithin ms at
+    // coastMinimum px/s at least (stopped, then lifted: the content stays)
+    readonly property real flickDeceleration: 1500
+    readonly property real flickMaximum: 2500
+    readonly property real coastWithin: 100
+    readonly property real coastMinimum: 100
+    // R752: the coast after the touchpad's fingers slows down as GTK's (gtkscrolledwindow.c, DECELERATION_FRICTION):
+    // the speed falls as e^(-coastFriction t), the content goes speed / coastFriction further and seems still after
+    // about 1.5 s (measured against GTK 4 on lucciola, 22/11/2026: 0.21, 0.47, 0.64, 0.84, 0.96 of the way at 57, 157,
+    // 257, 457, 785 ms; e^(-4t) gives 0.20, 0.47, 0.64, 0.84, 0.96)
+    readonly property real coastFriction: 4
+    readonly property real titleLine: Theme.space.M + Theme.line.HAIR
+    readonly property real titleGap: Theme.space.XS + Theme.line.HAIR
+    readonly property real headPad: Theme.space.M
     readonly property real cardMargin: Theme.space.L + Theme.line.HAIR
     // every bar's thumb (ScrollBar): at rest and under the pointer. GNOME (libadwaita 1.8) has 3 and 8 px: 4 keeps
     // the thumb on whole pixels, the same air at its two sides, in the 10 px lane and in a card's margin (R704)
@@ -89,6 +138,9 @@ QtObject {
     readonly property real focusGrow: 6
     readonly property real pixelEpsilon: 1 / 64
     readonly property real helpBubble: 264
+    readonly property real helpExamples: 420
+    // a note on a thing of the window (NotePopup): a little wider than the help, for a few lines of writing
+    readonly property real noteBubble: 320
     readonly property real helpFoot: Theme.space.XS
     readonly property int helpLines: 8
     readonly property real pointer: 10

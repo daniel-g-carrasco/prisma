@@ -22,6 +22,8 @@ _DEFAULT = theme_colors.derive(theme_colors.DEFAULT_SEED, False).tokens
 # the tooltip's inks when none is given: the theme's text on the menus' ground (R615)
 _STATE = {"tip": _DEFAULT["text"], "tip_bg": _DEFAULT["card"]}
 _HEAD = re.compile(r"^(?P<name>.+?) \((?P<key>[^()]+)\)$")
+_ARROWS = {"Up": "↑", "Down": "↓", "Left": "←", "Right": "→"}
+_ARROW_KEY = re.compile(r"(^|[+,] ?)(Up|Down|Left|Right)(?=,|$)")
 
 
 def _is_key(text: str) -> bool:
@@ -51,6 +53,7 @@ def tip_html(text: str, ink: str | None = None, ground: str | None = None) -> st
     weight = f"font-weight:{Type.SEMIBOLD};" if body else ""
     out = f'<p style="margin:0;{weight}">{html.escape(name)}'
     if key:
+        key = _ARROW_KEY.sub(lambda match: match[1] + _ARROWS[match[2]], key)
         out += f'&nbsp;&nbsp;<span style="color:{muted};font-weight:{Type.REGULAR}">{html.escape(key)}</span>'
     out += "</p>"
     for line in body:

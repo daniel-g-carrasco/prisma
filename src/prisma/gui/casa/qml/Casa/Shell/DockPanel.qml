@@ -15,7 +15,13 @@ M.Card {
     property bool selected: !workspace || stacked || workspace.activePanel(zone) === panelId
     // Carried, it keeps its size: its picture is what goes with the pointer.
     property rect frozen
-    readonly property rect placed: moving ? frozen : floating || !workspace ? Qt.rect(floatX,floatY,floatWidth,floatHeight) : workspace.place(panel)
+    // A card of another page keeps its last size instead of reflowing its entire body
+    // for the intermediate and final layouts of the visible page.
+    property rect lastPlacement
+    readonly property bool followsLayout: !workspace || (opened && phaseAllowed && !workspace.placingPage)
+    readonly property rect placed: moving ? frozen : !followsLayout ? lastPlacement
+        : floating || !workspace ? Qt.rect(floatX,floatY,floatWidth,floatHeight) : workspace.place(panel)
+    onPlacedChanged: if (followsLayout && !moving) lastPlacement = placed
     property real floatX: Theme.space.XXXL
     property real floatY: Theme.space.XXXL
     property real floatWidth: Theme.size.READING
@@ -41,8 +47,8 @@ M.Card {
         target: panel
         current: panel.opened && panel.phaseAllowed && (panel.floating || panel.selected)
         leaving: panel.phaseLeaving && panel.opened
-        animated: panel.workspace && panel.workspace.phaseTransition
-        suppressed: panel.moving && (panel.workspace.ghostReady || panel.workspace.landing)
+        animated: !!(panel.workspace && panel.workspace.phaseTransition)
+        suppressed: !!(panel.moving && panel.workspace && (panel.workspace.ghostReady || panel.workspace.landing))
     }
     z: floating ? 20 : 0
     x: placed.x
@@ -55,6 +61,7 @@ M.Card {
     DockMotion on width { settling: workspace && workspace.settling && !panel.moving }
     DockMotion on height { settling: workspace && workspace.settling && !panel.moving }
     // R637: what it holds stands ControlMetrics.cardMargin from its border on the four sides (from the head's row above)
+    flush: workspace?.panelFlush?.(panelId) === true
     bodyMargin: M.ControlMetrics.cardMargin
     // R528: the cards grouped as tabs have the segmented control of Checks (Controls/Segments) at their head, under
     // the title, as wide as the body: a click brings a card forward, the card shown is the raised segment, a long
@@ -71,44 +78,53 @@ M.Card {
     titleShown: !groupTabs.visible
     // R632: what the head's start takes, the title or the tabs: a page that lays its own tools in the head (Checks,
     // ChecksPage.titleWidth) starts them after it
-    readonly property real headLead: groupTabs.visible ? groupTabs.width : Theme.measureText(title, "title").width
-    M.Segments {
-        id: groupTabs; parent: panel.headRow; objectName: panel.panelId+"GroupTabs"
-        visible: !panel.stacked && panel.members.length>1 && !panel.floating
-        width: Math.min(implicitWidth, panel.headRow.width)
-        model: visible ? panel.members.map(p=>({text:p.title,tip:p.title})) : []
-        currentIndex: panel.members.findIndex(p=>p.panelId===panel.panelId)
-        onActivated: index => panel.workspace.selectPanel(panel.members[index].panelId)
-        function indexAt(x) { for(let i=0;i<panel.members.length;i++) if(x-leftPadding<segmentX(i)+segmentWidth(i)) return i; return panel.members.length-1 }
-        // Over the segments, leaving them the hover (their tooltip): a click chooses the segment under it, a press
-        // carried past the title's distance carries that segment's card (its picture, even if it is behind the
-        // one shown, which stays). A DragHandler here took the click of the segment for a drag.
-        MouseArea {
-            objectName: panel.panelId+"GroupTabsGrip"
-            anchors.fill: parent; z: 1
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            property point start
-            property string carried: ""
-            property real pressX
-            onPressed: mouse => {
-                start=mapToItem(panel.workspace,mouse.x,mouse.y); pressX=mouse.x; carried=""
-                if(mouse.button===Qt.RightButton) panel.workspace.titleMenuAt(start.x,start.y)
-            }
-            onPositionChanged: mouse => {
-                if(!(mouse.buttons & Qt.LeftButton)) return
-                const pos=mapToItem(panel.workspace,mouse.x,mouse.y)
-                if(!carried && Math.abs(pos.x-start.x)+Math.abs(pos.y-start.y)>Theme.space.M) {
-                    const card=panel.members[groupTabs.indexAt(pressX)]
-                    if(!card) return
-                    carried=card.panelId; panel.workspace.beginDrag(card,start)
+    readonly property real headLead: groupTabs.visible ? groupTabs.x + groupTabs.width : Theme.measureText(title, "title").width
+    Item {
+        id: tabLane
+        parent: panel.headRow
+        visible: !panel.stacked && panel.members.length > 1 && !panel.floating
+        width: panel.headRow.width
+        height: groupTabs.implicitHeight
+        M.Segments {
+            id: groupTabs
+            objectName: panel.panelId + "GroupTabs"
+            readonly property real inset: panel.headRow.parent.x
+            width: Math.min(implicitWidth, Math.max(0, 2 * (tabLane.width + inset) - panel.width))
+            x: Math.max(0, (panel.width - width) / 2 - inset)
+            model: visible ? panel.members.map(p=>({text:p.title,tip:p.title})) : []
+            currentIndex: panel.members.findIndex(p=>p.panelId===panel.panelId)
+            onActivated: index => panel.workspace.selectPanel(panel.members[index].panelId)
+            function indexAt(x) { for(let i=0;i<panel.members.length;i++) if(x-leftPadding<segmentX(i)+segmentWidth(i)) return i; return panel.members.length-1 }
+            // Over the segments, leaving them the hover (their tooltip): a click chooses the segment under it, a press
+            // carried past the title's distance carries that segment's card (its picture, even if it is behind the
+            // one shown, which stays). A DragHandler here took the click of the segment for a drag.
+            MouseArea {
+                objectName: panel.panelId+"GroupTabsGrip"
+                anchors.fill: parent; z: 1
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                property point start
+                property string carried: ""
+                property real pressX
+                onPressed: mouse => {
+                    start=mapToItem(panel.workspace,mouse.x,mouse.y); pressX=mouse.x; carried=""
+                    if(mouse.button===Qt.RightButton) panel.workspace.titleMenuAt(start.x,start.y)
                 }
-                if(carried) panel.workspace.moveDrag(pos)
+                onPositionChanged: mouse => {
+                    if(!(mouse.buttons & Qt.LeftButton)) return
+                    const pos=mapToItem(panel.workspace,mouse.x,mouse.y)
+                    if(!carried && Math.abs(pos.x-start.x)+Math.abs(pos.y-start.y)>Theme.space.M) {
+                        const card=panel.members[groupTabs.indexAt(pressX)]
+                        if(!card) return
+                        carried=card.panelId; panel.workspace.beginDrag(card,start)
+                    }
+                    if(carried) panel.workspace.moveDrag(pos)
+                }
+                onReleased: mouse => {
+                    if(mouse.button!==Qt.LeftButton) return
+                    if(carried) { carried=""; panel.workspace.finishDrag() } else groupTabs.choose(groupTabs.indexAt(mouse.x))
+                }
+                onCanceled: if(carried) { carried=""; panel.workspace.cancelDrag() }
             }
-            onReleased: mouse => {
-                if(mouse.button!==Qt.LeftButton) return
-                if(carried) { carried=""; panel.workspace.finishDrag() } else groupTabs.choose(groupTabs.indexAt(mouse.x))
-            }
-            onCanceled: if(carried) { carried=""; panel.workspace.cancelDrag() }
         }
     }
     // R570: carried off its column it floats over the views: it keeps the pointer where its content does not take it
@@ -118,7 +134,7 @@ M.Card {
         parent: panel
         objectName: panel.panelId + "TitleDrag"
         visible: !groupTabs.visible
-        x: Theme.layout.TITLE_X; y: Theme.space.XS
+        x: panel.titleX; y: Theme.space.XS
         width: Math.max(Theme.space.XXXL, panel.width-Theme.space.XXXL*2)
         height: Theme.size.CONTROL
         cursorShape: Qt.SizeAllCursor

@@ -16,3 +16,4 @@ TitleBar 1.0 TitleBar.qml
 WorkBar 1.0 WorkBar.qml
 Workbench 1.0 Workbench.qml
 PhaseMore 1.0 PhaseMore.qml
+StatusBar 1.0 StatusBar.qml

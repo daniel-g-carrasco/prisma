@@ -31,6 +31,11 @@ class IconProvider(QQuickImageProvider):
         self._rendered = {}
 
     def requestImage(self, identifier, size, requestedSize):
+        # Icon.qml puts the device size after the seven drawing fields.
+        if identifier.count('/') == 7:
+            identifier, pixels = identifier.rsplit('/', 1)
+            width, height = pixels.split('x')
+            requestedSize = QSize(int(width), int(height))
         # The same icon at the same size is asked again whenever its item is made or laid out again (45 renders at
         # each resize, 06/11/2026): rendered once, kept (a few hundred small images at most).
         key = (identifier, requestedSize.width(), requestedSize.height())
@@ -249,6 +254,7 @@ def install_controls(engine, options=None, *, resources: Resources,
         engine.addImageProvider('casa', provider)
         engine._casa_icons = provider
         engine._casa_resources = provider._resources
-    from . import text_editing
+    from . import text_editing, wheel_clock
+    wheel_clock.install(engine)
     text_editing.install(engine, translate=translate)
     return tokens

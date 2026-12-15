@@ -23,6 +23,7 @@ QtObject {
     readonly property var tokens: _casa_tokens.tokens
     readonly property string fontFamily: _casa_tokens.fontFamily
     readonly property string barFontFamily: _casa_tokens.barFontFamily
+    readonly property string monoFontFamily: _casa_tokens.monoFontFamily
     readonly property bool dark: _casa_tokens.dark
     readonly property bool reducedMotion: _casa_tokens.reducedMotion
     readonly property bool phaseMotion: _casa_tokens.phaseMotion
@@ -43,9 +44,9 @@ QtObject {
         return _casa_tokens.translateWith(message, disambiguation || "", n === undefined ? -1 : n)
     }
 
-    // R586 (c): a modal window's veil shown or gone (Controls/ModalVeil.qml), for the title bar
-    function veil(on, colour) {
-        if (_casa_tokens.veil !== undefined) _casa_tokens.veil(on, colour)
+    // R586 (c): the current contribution of one modal to its owner's native title bar.
+    function veil(window, source, colour) {
+        if (_casa_tokens.veil !== undefined) _casa_tokens.veil(window, source, colour)
     }
 
     function tooltipLayout(text) {

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Casa.Theme
 // The soft ends of every area that scrolls (R624, Daniel 15/11/2026: «la sfumatura deve essere una trasparenza
 // gradiente del contenuto», «mantenerla ben centralizzata»): near an edge with more content beyond it, what scrolls
@@ -24,8 +25,11 @@ Item {
     // frame: spansSurface false); everywhere else (pages, Settings, panels, columns in the middle) the dissolve. One
     // rule each area that scrolls applies by its nature; the shadow's level stays ControlMetrics.shadeLevel.
     // edgeFades "dissolve" in the appearance makes every area dissolve.
-    readonly property bool undershoot: Theme.options.edgeFades === "shadow" && !spansSurface
+    readonly property bool undershoot: Theme.options.edgeFades === "shadow" && (!spansSurface || edgeToEdge)
     property bool spansSurface: true
+    readonly property bool edgeToEdge: surface?.edgeToEdge === true
+    property Rectangle shadowFrame: null
+    readonly property Rectangle shadeFrame: edgeToEdge ? null : shadowFrame
     // An inset view uses its own content edge. Surface clips the shade with the rest of the viewport.
     property real contentEdge: width - barRoom
     readonly property color tone: Theme.colors.undershoot
@@ -82,20 +86,57 @@ Item {
             DissolveBand { objectName: "bottomDissolveBand"; atTop: false }
         }
     }
-    component Undershoot: Rectangle {
+    readonly property rect shadowBounds: {
+        if (!shadeFrame || !flickable)
+            return Qt.rect(0, 0, Math.max(0, Math.min(width - barRoom, contentEdge)), height)
+        // The frame and viewport can be siblings (List) or the viewport can fill the frame (ScrollView).
+        const inset = shadeFrame.border.width
+        shadeFrame.x; shadeFrame.y; x; y; flickable.x; flickable.y
+        const p = shadeFrame.mapToItem(root, inset, inset)
+        return Qt.rect(p.x, p.y, Math.max(0, shadeFrame.width - 2 * inset), Math.max(0, shadeFrame.height - 2 * inset))
+    }
+    readonly property bool shadeScroll: undershoot && flickable !== null && flickable.contentHeight > flickable.height
+    component Undershoot: Item {
         id: shadow
         required property bool atTop
+        readonly property real depth: ControlMetrics.shadeDepth
+        readonly property rect inner: root.shadowBounds
         readonly property real room: root.held === null ? root.height : atTop ? root.held.topRoom : root.held.bottomRoom
-        readonly property real remaining: atTop ? root.above : root.below
-        readonly property real fraction: height > 0 ? Math.min(1, Math.max(0, remaining / height)) : 0
-        width: Math.max(0, Math.min(root.width - root.barRoom, root.contentEdge))
-        height: Math.max(0, Math.min(ControlMetrics.shadeDepth, root.height / 2, room))
-        y: atTop ? root.topInset : root.height - root.bottomInset - height
-        opacity: root.undershoot ? fraction * fraction * (3 - 2 * fraction) : 0
-        visible: opacity > 0 && width > 0
-        gradient: Gradient {
-            GradientStop { position: 0; color: shadow.atTop ? root.shade : "transparent" }
-            GradientStop { position: 1; color: shadow.atTop ? "transparent" : root.shade }
+        readonly property real topEdge: Math.max(root.topInset, inner.y)
+        readonly property real bottomEdge: Math.min(root.height - root.bottomInset, inner.y + inner.height)
+        x: Math.max(0, inner.x)
+        width: Math.max(0, Math.min(root.width - root.barRoom, root.contentEdge, inner.x + inner.width) - x)
+        height: Math.max(0, Math.min(depth, (bottomEdge - topEdge) / 2, room))
+        y: atTop ? topEdge : bottomEdge - height
+        readonly property real fraction: height > 0 ? Math.max(0, Math.min(1, (atTop ? root.above : root.below) / height)) : 0
+        opacity: root.shadeScroll ? (root.shadeFrame ? fraction : fraction * fraction * (3 - 2 * fraction)) : 0
+        // A wheel frame or a touchpad update can cross the entire band at once.
+        Behavior on opacity {
+            enabled: root.shadeFrame !== null && root.shadeScroll && !Theme.reducedMotion
+            NumberAnimation { duration: Theme.motion.FAST }
+        }
+        visible: opacity > 0
+        clip: true
+        Shape {
+            x: shadow.inner.x - shadow.x
+            y: shadow.inner.y - shadow.y
+            width: shadow.inner.width
+            height: shadow.inner.height
+            ShapePath {
+                strokeWidth: -1
+                fillGradient: LinearGradient {
+                    x1: 0; x2: 0
+                    y1: (shadow.atTop ? shadow.topEdge : shadow.bottomEdge) - shadow.inner.y
+                    y2: y1 + (shadow.atTop ? shadow.depth : -shadow.depth)
+                    GradientStop { position: 0; color: root.shade }
+                    GradientStop { position: 1; color: Qt.alpha(root.shade, 0) }
+                }
+                PathRectangle {
+                    width: shadow.inner.width
+                    height: shadow.inner.height
+                    radius: root.shadeFrame ? Math.max(0, root.shadeFrame.radius - root.shadeFrame.border.width) : 0
+                }
+            }
         }
     }
     Undershoot { objectName: "topUndershoot"; atTop: true }

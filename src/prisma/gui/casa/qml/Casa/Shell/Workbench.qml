@@ -11,6 +11,12 @@ T.ApplicationWindow {
     id: root
     required property var controller
     property var shell: controller.scaffold
+    // Keep references, not snapshots. A binding follows only the command it displays.
+    readonly property var commandStates: {
+        const states = Object.create(null)
+        for (const command of controller.commands) states[command.id] = command
+        return states
+    }
     property var filesBackend: shell.filePage
     property var filesSettingsBackend: shell.preferences
     property var filesDialogsBackend: null
@@ -24,7 +30,7 @@ T.ApplicationWindow {
     readonly property real bottomMargin: Theme.layout.GAP
     readonly property real tabMargin: Theme.layout.GAP
     objectName: "quickWindow"
-    width: 1600; height: 960; minimumWidth: 800; minimumHeight: 560
+    width: 1600; height: 960; minimumWidth: 600; minimumHeight: 560
     visible: false; title: shell.words.title; color: Theme.colors.window
     // with unsaved changes the closing waits for the answer to «Save the changes?» (backend/closing_part.py)
     onClosing: (close) => {
@@ -34,10 +40,12 @@ T.ApplicationWindow {
     font.family: Theme.fontFamily; font.pixelSize: Theme.type.BODY
     property string phase: controller.currentPage
     property string displayedPhase: phase
+    // the page whose workspace is in place: until then the pages keep the size they had (the PhaseLoaders below)
+    property string settledPhase: phase
     property string leavingPhase: ""
     function phaseChanging() {
         phaseExit.stop()
-        const ids = shell.phases.map(p => p.id)
+        const ids = controller.pagesShown
         leavingPhase = Theme.phaseMotion && !fileShown && ids.includes(phase) && ids.includes(displayedPhase) && phase !== displayedPhase ? displayedPhase : ""
         displayedPhase = phase
         if (leavingPhase) phaseExit.start()
@@ -49,8 +57,235 @@ T.ApplicationWindow {
     }
     Connections { target: Theme; function onPhaseMotionChanged() { if (!Theme.phaseMotion) { phaseExit.stop(); root.leavingPhase = "" } } }
 
-    onPhaseChanged: { workspace.allowPanels(phase); const leaving=displayedPhase, coming=phase; if(leaving) Qt.callLater(()=>workspace.switchPage(leaving, coming)); phaseChanging(); M.Help.close(); workspace.arrangementChanged(); arrangeTimer.restart(); phaseSelected(phase) }
+    // Quotario 27/11/2026: the panels of the page coming, then its own workspace, each moved the centre, and the page
+    // in view was laid out at each width (a table of 1,000 rows two times for each change of page). The workspace is
+    // put at once, and the page follows the centre only when it is in place (settledPhase): no page follows it while
+    // the handler moves the panels, whatever order the bindings of `shown` are told in.
+    onPhaseChanged: { settledPhase=""; workspace.allowPanels(phase); const leaving=displayedPhase, coming=phase; if(leaving) workspace.switchPage(leaving, coming); phaseChanging(); M.Help.close(); workspace.arrangementChanged(); arrangeTimer.restart(); settledPhase=phase; phaseSelected(phase) }
     signal phaseSelected(string phase)
+    // An opt-in host may supply the initial model before the hidden body creates its delegates.
+    signal pagePreparing(string pageId)
+    // Look at the first usable frame and then at idle time. Even the scheduler is
+    // created on demand, after the quiet interval; startup does not scan the other pages.
+    // A host can nominate one likely next page without changing tab order.
+    property string preloadFirst: ""
+    property bool preloadPaused: false
+    property bool preloadPresented: false
+    property bool preloadInputHeld: false
+    readonly property bool preloadIdle: preloadPresented && !preloadPaused && visible && visibility !== Window.Minimized
+        && !fileOpen && !menuFocused && !(barMenu && barMenu.visible) && !workspace.resizing && !workspace.draggedPanel
+        && !controller.isClosed && !controller.fileController.busy && !controller.dialogController.current
+        && !work.rows.length && !preloadInputHeld
+    onPreloadIdleChanged: deferPagePreparation(preloadPaused)
+
+    // If the host changes the objects a hidden page is being built from, an
+    // incomplete QML context may become invalid between slices. Keep the
+    // compiled source and ready items, retry only the unfinished body at rest.
+    function deferPagePreparation(contextChanged = false) {
+        if (!preloadPresented) return
+        preloadDelay.stop()
+        const warmup = pagePreloader.item
+        if (warmup?.loading) {
+            const page = warmup.loading
+            if (page.modelData.id === phase) warmup.restartIfPending()
+            else if (contextChanged && preloadFirst && !page.visited && !page.item) {
+                // Disposing a large, partially built tree can take the next
+                // frame. Keep that cost off the gesture that changed it.
+                warmup.restartPending = warmup.creating
+                preloadDelay.firstDone = true
+            }
+            warmup.pause()
+        }
+        if (preloadIdle) schedulePagePreparation(preloadDelay.quietInterval)
+    }
+
+    function schedulePagePreparation(interval) {
+        preloadDelay.interval = interval
+        preloadDelay.restart()
+    }
+
+    Timer {
+        id: preloadDelay
+        readonly property int firstIndex: root.preloadFirst
+            ? controller.pages.findIndex(page => page.id === root.preloadFirst) : -1
+        readonly property int quietInterval: firstIndex >= 0 && !firstDone ? Theme.motion.SIGN : 1500
+        property bool firstDone: false
+        readonly property int betweenPages: 350
+        onTriggered: {
+            if (!root.preloadIdle) return
+            const shown = pages.itemAt(controller.pages.findIndex(page => page.id === root.phase))
+            if (!shown?.contentReady) { root.schedulePagePreparation(quietInterval); return }
+            if (pagePreloader.item) pagePreloader.item.next()
+            else pagePreloader.active = true
+        }
+    }
+
+    Loader {
+        id: pagePreloader
+        objectName: "pagePreloader"
+        active: false
+        onLoaded: item.next()
+        sourceComponent: QtObject {
+            id: warmup
+            property M.PhaseLoader loading: null
+            property Component compiled: null
+            property bool creating: false
+            property bool restartPending: false
+            property Loader bar: null
+            property Connections barStatus: Connections {
+                target: warmup.bar
+                function onStatusChanged() { warmup.inspectLater.ask() }
+            }
+            // Slow frames (including a busy host) can consume an entire timeout.
+            // Abandon an incubation only when it has stopped making progress.
+            property Timer stall: Timer {
+                property int steps: 0
+                interval: 3000
+                function watch() { steps = controller.preload_steps; restart() }
+                onTriggered: {
+                    if (controller.preload_steps !== steps) watch()
+                    else warmup.finish(true)
+                }
+            }
+            property M.Later inspectLater: M.Later { onTriggered: warmup.inspect() }
+            property Connections compileStatus: Connections {
+                target: warmup.compiled
+                function onStatusChanged() { warmup.inspectLater.ask() }
+            }
+
+            function eligible(loader, shownIds) {
+                return loader && loader.modelData.preload === true && loader.modelData.enabled
+                    && shownIds.includes(loader.modelData.id) && !loader.shown && !loader.visited
+                    && !loader.preloaded && !loader.preloadFailed
+            }
+
+            function pause() {
+                if (loading.shown && creating && !loading.contentReady) return
+                stall.stop()
+                // Qt has no per-Loader pause with a shared controller. Keep the
+                // compiled source and retry only the hidden, unfinished Loader.
+                if (!controller.pausePreload()) {
+                    if (bar) bar.preparing = false
+                    if (!loading.item) creating = false
+                }
+            }
+
+            function inspect() {
+                if (!loading) return
+                if (loading.status === Loader.Error || compiled.status === Component.Error) finish(true)
+                else if ((loading.contentReady && bar?.status !== Loader.Loading) || (loading.shown && !creating)) finish(false)
+                else if (loading.shown || (root.preloadIdle && !preloadDelay.running))
+                    resume()
+            }
+
+            function restartIfPending() {
+                if (!restartPending) return
+                if (!loading.visited && !loading.item) creating = false
+                restartPending = false
+            }
+
+            function resume() {
+                if (!loading.visited && !loading.shown && !eligible(loading, controller.pagesShown)) { finish(true); return }
+                if (compiled.status !== Component.Ready) return
+                restartIfPending()
+                if (!controller.resumePreload(loading.modelData.id === root.preloadFirst)) { finish(true); return }
+                if (!creating) {
+                    // Compile separately. A gesture that arrives during compilation cannot
+                    // turn the subsequent object creation into a synchronous load.
+                    loading.preloadComponent = compiled
+                    const key = loading.modelData.id
+                    bar = phaseHeader.barFor(key) ?? null
+                    if (bar) {
+                        bar.preparing = true
+                        // In an ordered queue, incubate the toolbar and body in turn.
+                        // Interleaving their delegates can invalidate a pending context.
+                        if (root.preloadFirst && bar.status === Loader.Loading) {
+                            if (!stall.running) stall.watch()
+                            return
+                        }
+                    }
+                    loading.sizeForPreparation()
+                    creating = true
+                }
+                if (!stall.running) stall.watch()
+            }
+
+            function next() {
+                if (!root.preloadIdle) return
+                if (loading) { inspect(); return }
+                const shownIds = controller.pagesShown
+                const first = preloadDelay.firstIndex
+                const order = Array.from({length: pages.count}, (_, i) => i)
+                if (first > 0) order.unshift(...order.splice(first, 1))
+                for (const i of order) {
+                    const loader = pages.itemAt(i)
+                    if (!eligible(loader, shownIds)) continue
+                    if (!controller.preparePreload()) return
+                    // Let QML own the compiled component. Returning it through a
+                    // PySide slot can crash while Qt wraps the returned QObject.
+                    const component = Qt.createComponent(loader.modelData.source, Component.Asynchronous, warmup)
+                    if (!component) { loader.preloadFailed = true; continue }
+                    root.pagePreparing(loader.modelData.id)
+                    loading = loader
+                    compiled = component
+                    inspectLater.ask()
+                    return
+                }
+            }
+
+            function finish(failed) {
+                if (!loading) return
+                const first = loading.modelData.id === root.preloadFirst
+                if (first) preloadDelay.firstDone = true
+                if (failed) loading.preloadFailed = true
+                else if (creating) {
+                    if (first && !loading.visited) loading.sizeForPreparation()
+                    loading.preloaded = true
+                }
+                const loader = loading
+                stall.stop()
+                if (bar) bar.preparing = false
+                bar = null
+                controller.pausePreload()
+                restartPending = false
+                creating = false
+                loading = null
+                compiled = null
+                if (failed && !loader.shown && !loader.visited) loader.preloadComponent = null
+                if (root.preloadIdle && (first || !preloadDelay.running))
+                    root.schedulePagePreparation(first ? preloadDelay.quietInterval : preloadDelay.betweenPages)
+            }
+        }
+    }
+
+    M.Later { id: presentedLater; onTriggered: root.preloadPresented = true }
+    Connections {
+        target: root
+        enabled: controller.preloadEnabled === true && !root.preloadPresented
+        function onFrameSwapped() { if (root.visible) presentedLater.ask() }
+    }
+    Connections {
+        target: root
+        enabled: root.preloadPresented
+        function onPhaseSelected() {
+            if (root.preloadFirst) preloadDelay.firstDone = true
+            root.deferPagePreparation(true)
+        }
+    }
+    Connections {
+        target: controller
+        enabled: controller.preloadEnabled === true
+        ignoreUnknownSignals: true
+        function onPreloadInteraction(held) {
+            root.preloadInputHeld = held
+            root.deferPagePreparation()
+        }
+        function onChanged() {
+            const warmup = pagePreloader.item
+            if (warmup?.loading) warmup.inspectLater.ask()
+            else if (root.preloadIdle && !preloadDelay.running) root.schedulePagePreparation(preloadDelay.quietInterval)
+        }
+    }
     property bool fileOpen: controller.activeView !== "pages"
     property bool fileShown: fileOpen
     function beginVeil() { fileVeil.t=0; fileVeil.waitFrames=1; fileVeil.running=true; root.requestUpdate() }
@@ -155,27 +390,40 @@ T.ApplicationWindow {
         pages: pageWorkspaces ? workspace.pagesWithCurrent() : ({})} }
     function restoreLayout(saved) {
         const state = saved ? JSON.parse(JSON.stringify(saved)) : null
-        function apply() {
-            if (!state || state.version !== layoutVersion || !workspace.validLayout(state.layout)) {
-                pageStates = {}; shapeLayouts = {}; shapePins = {}
-                workspace.put(workspace.pageState(phase, true), false)
-                return
-            }
-            pageStates = state.pages || ({}); shapeLayouts = state.shapes || ({})
-            toolbarMode = state.toolbar || "auto"; toolbarPosition = state.position || "top"
-            menuAlways = state.menu || false; menuOpen = menuAlways
-            M.DialogSizes.sizes = state.dialogs || ({})
-            workspace.put(state.layout, false)
-        }
-        // At startup, wait for the host panel delegates. Later restores apply immediately.
-        if (workspace.initialized) apply()
-        else Qt.callLater(apply)
+        // At startup, wait for the host panel delegates (the workspace's first turn). Later restores apply immediately.
+        if (workspace.initialized) applyLayout(state)
+        else { restoresAsked = restoresAsked.concat([state]); restoreLater.ask() }
     }
+    function applyLayout(state) {
+        if (!state || state.version !== layoutVersion || !workspace.validLayout(state.layout)) {
+            pageStates = {}; shapeLayouts = {}; shapePins = {}
+            workspace.put(workspace.pageState(phase, true), false)
+            return
+        }
+        pageStates = state.pages || ({}); shapeLayouts = state.shapes || ({})
+        toolbarMode = state.toolbar || "auto"; toolbarPosition = state.position || "top"
+        menuAlways = state.menu || false; menuOpen = menuAlways
+        M.DialogSizes.sizes = state.dialogs || ({})
+        workspace.put(state.layout, false)
+    }
+    // the restores asked before the workspace was ready, in their order, a turn later (after the workspace's own)
+    property var restoresAsked: []
+    M.Later { id: restoreLater; onTriggered: { const asked = root.restoresAsked; root.restoresAsked = []; for (const state of asked) root.applyLayout(state) } }
     property string viewsArrangement: arrangementInfo.views || "side"
     onWidthChanged: { arrangeTimer.restart(); controller.dialogController.set_bounds(width, height) }
     onHeightChanged: { arrangeTimer.restart(); controller.dialogController.set_bounds(width, height) }
     onToolbarModeChanged: arrangeTimer.restart()
-    Timer { id: arrangeTimer; interval: Theme.motion.NORMAL; onTriggered: root.arrange() }
+    Timer { id: arrangeTimer; interval: Theme.motion.NORMAL; onTriggered: {
+        root.arrange()
+        if (!root.preloadIdle || preloadDelay.firstIndex < 0) return
+        const first = pages.itemAt(preloadDelay.firstIndex)
+        if (first?.preloaded && !first.visited) {
+            // Finish laying out the next page at the new size before any
+            // other hidden page competes for the same frame.
+            root.deferPagePreparation(true)
+            first.sizeForPreparation()
+        }
+    } }
     // ui/window.py _arrange: what the window should be for its size; said, with its Undo for a few seconds, when the
     // program moved something (Daniel: nothing changes by surprise). D23.
     property var shapePins: ({})
@@ -234,7 +482,7 @@ T.ApplicationWindow {
     }
     function showPhase(value) { controller.select_page(value) }
     // A page off (Page.enabled false) is passed over
-    function cyclePhase(delta) { const ids=shell.phases.filter(p=>p.enabled!==false).map(p=>p.id); showPhase(ids[(ids.indexOf(phase)+delta+ids.length)%ids.length]) }
+    function cyclePhase(delta) { const ids=phaseHeader.phases.filter(p=>p.enabled!==false).map(p=>p.id); showPhase(ids[(ids.indexOf(phase)+delta+ids.length)%ids.length]) }
     function runCommand(command) {
         if (command.startsWith("panel_")) workspace.togglePanel(command.substring(6))
         else if (command === "side_left") workspace.toggleEdge("left")
@@ -324,10 +572,10 @@ T.ApplicationWindow {
                             model: menuButton.modelData.commands
                             M.MenuItem { required property var modelData
                                 // R564: an entry off says why in the column of the keys (Command.reason), as MenuEntry
-                                text: modelData.text; shortcutText: shell.commandNote[modelData.id] || modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && shell.commandEnabled[modelData.id]!==false
+                                text: modelData.text; shortcutText: commandStates[modelData.id]?.note || modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && commandStates[modelData.id]?.enabled!==false
                                 // R646: Full screen says it is on with the check of the menus, and so does a command
                                 // with two states (Command.checked); not checkable: a click would break the binding
-                                checked: modelData.id==="fullscreen" && root.visibility===Window.FullScreen || shell.commandChecked[modelData.id]===true
+                                checked: modelData.id==="fullscreen" && root.visibility===Window.FullScreen || commandStates[modelData.id]?.checked===true
                                 onTriggered: { shell.trigger(modelData.id); root.menuOpen=root.menuAlways } }
                         }
                         Instantiator {
@@ -337,8 +585,8 @@ T.ApplicationWindow {
                                 title: modelData.title
                                 Repeater { model: modelData.commands
                                     M.MenuItem { required property var modelData
-                                        text: modelData.text; shortcutText: shell.commandNote[modelData.id] || modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && shell.commandEnabled[modelData.id]!==false
-                                        checked: shell.commandChecked[modelData.id]===true
+                                        text: modelData.text; shortcutText: commandStates[modelData.id]?.note || modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && commandStates[modelData.id]?.enabled!==false
+                                        checked: commandStates[modelData.id]?.checked===true
                                         onTriggered: { shell.trigger(modelData.id); root.menuOpen=root.menuAlways } }
                                 }
                             }
@@ -359,11 +607,7 @@ T.ApplicationWindow {
             onLayoutNeedsChanged: arrangeTimer.restart()
             selectedTool: ""
             barVisible: !root.fileShown && !root.cleanScreen && root.toolbarPosition==="top" && root.toolsShown
-            barMode: fitting(root.toolbarMode==="auto" ? (root.arrangementInfo.bar || (root.height < shell.metrics.lowWindow ? "beside" : "under")) : root.toolbarMode)
-            // G5 (docs/28-barra-piccola.md): a form that does not fit in the width becomes the small one, whose last
-            // groups then go into «More»; the form chosen comes back when the window widens
-            function fitting(mode) { const needs=layoutNeeds, room=width-2*pad, page=phases.length ? phases[currentIndex].id : ""
-                return mode!=="small" && needs[mode] && needs[mode][page]>room && needs.small[page]<needs[mode][page] ? "small" : mode }
+            preferredMode: root.toolbarMode==="auto" ? (root.arrangementInfo.bar || (root.height < shell.metrics.lowWindow ? "beside" : "under")) : root.toolbarMode
             onPhaseChosen: phase => root.showPhase(phase)
             onFileRequested: controller.show_view(root.fileOpen ? "pages" : "file")
         }
@@ -375,9 +619,10 @@ T.ApplicationWindow {
         x: 0; y: 0; width: buttonExtent+2*Theme.space.XXS
         height: parent.height
         Flickable { anchors.fill: parent; anchors.margins: Theme.space.XXS; contentHeight: sideColumn.height; clip: true
+            Component.onCompleted: M.ControlMetrics.watchTouchpad(this)
             Column { id: sideColumn; spacing: Theme.space.XXS
                 // Built only while the tools stand on the left (06/11/2026): hidden, they were rebuilt at every phase.
-                Repeater { model: sideTools.visible ? shell.phases.find(p=>p.id===root.phase).groups : []
+                Repeater { model: sideTools.visible ? phaseHeader.phases.find(p=>p.id===root.phase).groups : []
                     Column { required property var modelData; spacing: Theme.space.XXS
                         Repeater { model: modelData.tools
                             Loader {
@@ -385,23 +630,22 @@ T.ApplicationWindow {
                                 required property var modelData
                                 property var family: [modelData].concat(modelData.more)
                                 property var face: !modelData.fixed ? (family.find(t=>phaseHeader.toolMatches(t.command)) || modelData) : modelData
+                                // R731: as on the bar (PhaseHeader), the face's command whose job runs
+                                readonly property string busyTip: typeof work !== "undefined" && work !== null
+                                    ? work.busyCommands[face.command] || "" : ""
                                 sourceComponent: modelData.more.length ? sideSplit : sidePlain
-                                // As in PhaseHeader: a button that is off takes no hover, its Loader says why
-                                readonly property bool faceOn: sideLoader.face.enabled && shell.commandEnabled[sideLoader.face.command]!==false
-                                HoverHandler { id: sideOffHover; enabled: !sideLoader.faceOn }
-                                M.ToolTip { objectName: "sideOffTip_" + sideLoader.modelData.command
-                                    text: phaseHeader.withNote(sideLoader.modelData.more.length ? sideLoader.face.faceTip : sideLoader.face.tip, sideLoader.face.command)
-                                    visible: sideOffHover.hovered && !sideLoader.faceOn && !!shell.commandNote[sideLoader.face.command]
-                                        && (!sideLoader.modelData.more.length || sideOffHover.point.position.x < sideLoader.width - Theme.space.M) }
                                 Component {
                                     id: sidePlain
                                     PhaseToolButton {
                                         objectName: "sideTool_"+sideLoader.modelData.command
+                                        tipHost: sideLoader
+                                        disabledReason: commandStates[sideLoader.face.command]?.note || ""
                                         mode: "icons"; width: sideTools.buttonExtent; height: width
                                         text: sideLoader.face.label
-                                        iconName: shell.commandIcon[sideLoader.face.command] || sideLoader.face.icon; tip: sideLoader.face.tip
-                                        enabled: sideLoader.face.enabled && shell.commandEnabled[sideLoader.face.command]!==false
-                                        active: phaseHeader.toolMatches(sideLoader.face.command) || shell.commandChecked[sideLoader.face.command]===true
+                                        iconName: commandStates[sideLoader.face.command]?.currentIcon || sideLoader.face.icon; faceTip: sideLoader.face.tip
+                                        busyTip: sideLoader.busyTip
+                                        enabled: !busy && sideLoader.face.enabled && commandStates[sideLoader.face.command]?.enabled!==false
+                                        active: phaseHeader.toolMatches(sideLoader.face.command) || commandStates[sideLoader.face.command]?.checked===true
                                         onClicked: shell.trigger(sideLoader.face.command)
                                     }
                                 }
@@ -409,14 +653,17 @@ T.ApplicationWindow {
                                     id: sideSplit
                                     PhaseSplitButton {
                                         objectName: "sideTool_"+sideLoader.modelData.command
+                                        tipHost: sideLoader
+                                        disabledReason: commandStates[sideLoader.face.command]?.note || ""
                                         mode: "icons"; width: sideTools.buttonExtent; height: width; stripWidth: Theme.space.M
                                         text: sideLoader.face.label
-                                        iconName: shell.commandIcon[sideLoader.face.command] || sideLoader.face.icon; tip: sideLoader.face.faceTip
+                                        iconName: commandStates[sideLoader.face.command]?.currentIcon || sideLoader.face.icon; tip: sideLoader.face.faceTip
                                         stripTip: sideLoader.modelData.stripTip
+                                        busyTip: sideLoader.busyTip
                                         enabled: sideLoader.family.some(t=>t.enabled)
-                                        mainEnabled: sideLoader.face.enabled && shell.commandEnabled[sideLoader.face.command]!==false
-                                        active: phaseHeader.toolMatches(sideLoader.face.command) || shell.commandChecked[sideLoader.face.command]===true
-                                        stripActive: sideLoader.family.some(t=>t.command!==sideLoader.face.command && (phaseHeader.toolMatches(t.command) || shell.commandChecked[t.command]===true))
+                                        mainEnabled: !busyTip && sideLoader.face.enabled && commandStates[sideLoader.face.command]?.enabled!==false
+                                        active: phaseHeader.toolMatches(sideLoader.face.command) || commandStates[sideLoader.face.command]?.checked===true
+                                        stripActive: sideLoader.family.some(t=>t.command!==sideLoader.face.command && (phaseHeader.toolMatches(t.command) || commandStates[t.command]?.checked===true))
                                         model: sideLoader.family
                                         onClicked: shell.trigger(sideLoader.face.command)
                                         onChosen: index=>shell.trigger(sideLoader.family[index].command)
@@ -517,7 +764,20 @@ T.ApplicationWindow {
         function tabLine(line, anchor) {
             return line.includes("*") ? line.filter(id=>id!==anchor) : line.map(id=>id===anchor ? "*" : id)
         }
+        // The centre, the cards and the resize handles share the same three lists.
+        // Drag previews still need a separate, hypothetical placement.
+        readonly property bool placingPage: !root.settledPhase
+        readonly property var leftSlices: slices("left", null)
+        readonly property var rightSlices: slices("right", null)
+        readonly property var bottomSlices: slices("bottom", null)
         function sliceList(zone, target=dragTarget) {
+            if (target) return slices(zone, target)
+            if (zone === "left") return leftSlices
+            if (zone === "right") return rightSlices
+            if (zone === "bottom") return bottomSlices
+            return slices(zone, null)
+        }
+        function slices(zone, target) {
             const r=revision
             const here=panels.filter(p=>p && p.opened && p.phaseAllowed && p.zone===zone && (!target || p.panelId!==draggedPanel))
             const ids=here.map(p=>p.panelId), own=(stacks[zone] || []).filter(id=>ids.includes(id))
@@ -575,32 +835,47 @@ T.ApplicationWindow {
         onArrangementChanged: revision++
         function members(zone) { const r=revision; return panels.filter(p => p && p.opened && p.phaseAllowed && p.zone===zone) }
         function has(zone, target=dragTarget) { return sliceList(zone,target).length>0 }
+        function panelFlush(id) { return root.controller.panels.find(panel => panel.id === id)?.flush === true }
         function activePanel(zone) { const list=tabMembers(zone); return list.some(p => p.panelId===selected[zone]) ? selected[zone] : list.length ? list[0].panelId : "" }
         function slot(zone, target=dragTarget) {
             if(phaseTransition && phaseSlots[zone]) return phaseSlots[zone]
+            return bounds(zone, has("left",target) ? leftExtent : null, has("right",target) ? rightExtent : null,
+                          has("bottom",target) ? bottomExtent : null, bottomUnderCenter)
+        }
+        function preparationArea(key) {
+            if (!root.pageWorkspaces || key !== root.preloadFirst) return central
+            const state = validLayout(root.pageStates[key]) ? root.pageStates[key] : pageState(key, true)
+            const extent = side => state.panels.some(p => p.opened && p.zone === side && root.onPage(p.id, key)) ? state[side] : null
+            return bounds("center", extent("left"), extent("right"), extent("bottom"),
+                          (root.pageSpans[key] || shell.bottomSpan) === "center")
+        }
+        function bounds(zone, left, right, bottom, underCenter) {
             // Whole pixels: the 3D renders to a texture, and a texture at a fraction is resampled and blurred.
-            const l=has("left",target) ? Math.round(Math.min(leftExtent,width*0.32)) : 0
-            const r=has("right",target) ? Math.round(Math.max(root.panelMinimum,Math.min(rightExtent,width*0.34))) : 0
+            const l=left !== null ? Math.round(Math.min(left,width*0.32)) : 0
+            const r=right !== null ? Math.round(Math.max(root.panelMinimum,Math.min(right,width*0.34))) : 0
             // bottom_span "center": in a low window the bottom panel gives way before the centre (Daniel 20/11/2026:
             // at 1100 x 700 the Description stood higher than the bill): the centre keeps at least centreShare of
             // the height, the panel takes the rest, never less than Theme.size.PANEL_MIN nor more than its own extent
-            const b=has("bottom",target) ? Math.round(Math.min(bottomExtent,bottomUnderCenter
+            const b=bottom !== null ? Math.round(Math.min(bottom,underCenter
                 ? Math.max(Theme.size.PANEL_MIN,height*(1-centreShare)-Theme.layout.GAP) : height*0.48)) : 0
             const lg=l>0 ? Theme.layout.GAP : 0, rg=r>0 ? Theme.layout.GAP : 0, bg=b>0 ? Theme.layout.GAP : 0
             // services["bottom_span"]: "wide" (Meridiana) runs the bottom under the left and the centre; "center" only
             // under the centre, and the left goes to the foot as the right does
-            if(zone==="left") return Qt.rect(0,0,l,bottomUnderCenter ? height : height-b-bg)
+            if(zone==="left") return Qt.rect(0,0,l,underCenter ? height : height-b-bg)
             if(zone==="right") return Qt.rect(width-r,0,r,height)
-            if(zone==="bottom") return bottomUnderCenter ? Qt.rect(l+lg,height-b,width-l-lg-r-rg,b) : Qt.rect(0,height-b,width-r-rg,b)
+            if(zone==="bottom") return underCenter ? Qt.rect(l+lg,height-b,width-l-lg-r-rg,b) : Qt.rect(0,height-b,width-r-rg,b)
             return Qt.rect(l+lg,0,width-l-lg-r-rg,height-b-bg)
         }
         // A page's workspace at its first visit, as its host declared it (scaffold.workspaceFor); what it does not
         // declare stays as the window has it. `home`: as at the first start (Restore the default layout)
         function pageState(page, home) {
             const w=shell.workspaceFor(page)
-            const size=side=>w.sizes[side]!==undefined ? w.sizes[side] : home ? w.firstSizes[side]
+            const size=side=>side==="left" && w.leftFraction > 0
+                ? Math.max(Theme.size.PANEL_MIN, Math.round(width * w.leftFraction))
+                : w.sizes[side]!==undefined ? w.sizes[side] : home ? w.firstSizes[side]
                 : side==="left" ? leftExtent : side==="right" ? rightExtent : bottomExtent
-            return {stacks:{left:[],right:[],bottom:[]},weights:{},left:size("left"),right:size("right"),bottom:size("bottom"),
+            return {stacks:Object.assign({left:[],right:[],bottom:[]}, w.stacks),weights:{},
+                left:size("left"),right:size("right"),bottom:size("bottom"),
                 selected:{left:"project",right:"properties",bottom:"checks"},view:root.viewMode,
                 panels:panels.map(p=>({id:p.panelId,zone:w.zones[p.panelId] || w.homes[p.panelId] || p.zone,
                     opened:!!w.open[p.panelId],x:p.floatX,y:p.floatY,width:p.floatWidth,height:p.floatHeight}))}
@@ -618,11 +893,13 @@ T.ApplicationWindow {
         function allowPanels(page) { bottomUnderCenter=(root.pageSpans[page] || shell.bottomSpan)==="center"
             for(const p of panels) p.phaseAllowed=root.onPage(p.panelId, page) }
         property bool initialized: false
-        Component.onCompleted: Qt.callLater(() => {
-            allowPanels(root.phase)
-            if (root.pageWorkspaces) put(pageState(root.phase, true), false)
-            initialized = true
-        })
+        // the first arrangement a turn later, when the host's panel delegates are there
+        Component.onCompleted: initLater.ask()
+        M.Later { id: initLater; onTriggered: {
+            workspace.allowPanels(root.phase)
+            if (root.pageWorkspaces) workspace.put(workspace.pageState(root.phase, true), false)
+            workspace.initialized = true
+        } }
         function selectPanel(id) { const p=panels.find(p => p.panelId===id); const next=Object.assign({},selected); next[p.zone]=id; selected=next; arrangementChanged() }
         function togglePanel(id) { const p=panels.find(p => p.panelId===id); if(p && p.phaseAllowed) { if(p.opened && !p.selected) selectPanel(id); else p.opened=!p.opened; if(p.opened) selectPanel(id); arrangementChanged() } }
         // R549 (Daniel 08/11/2026, as VS Code): each button of the status bar is a side, the left, the bottom, the right,
@@ -837,10 +1114,12 @@ T.ApplicationWindow {
             DockPanel { required property var modelData
                 objectName: "panel_"+modelData.id; panelId: modelData.id; title: modelData.title || ""
                 zone: modelData.zone || "right"; workspace: root.workspaceItem
+                // Meridiana R597, R564: the card's own «?» (services['help'] has its text), as the «Deliverables» card
+                helpKey: modelData.help || ""
                 Loader { anchors.fill: parent; source: modelData.source || "" }
             }
         }
-        Rectangle {
+        M.Surface {
             id: central; objectName: "centralPanel"
             DockMotion on x { settling: workspace.settling }
             DockMotion on y { settling: workspace.settling }
@@ -848,27 +1127,68 @@ T.ApplicationWindow {
             DockMotion on height { settling: workspace.settling }
             x: workspace.slot("center").x; y: 0; width: workspace.slot("center").width; height: workspace.slot("center").height
             readonly property bool framed: controller.pages.find(page => page.id === root.phase)?.framed !== false
-            radius: Theme.radius.CARD; color: framed ? Theme.colors.panel : "transparent"
-            border.color: Theme.colors.line; border.width: framed ? Theme.line.HAIR : 0; clip: true
-            Repeater { model: controller.pages
-                M.PhaseLoader { required property var modelData
+            readonly property bool flush: controller.pages.find(page => page.id === root.phase)?.flush === true
+            maskContent: flush; keepMaskOnResize: flush
+            color: framed ? Theme.colors.panel : "transparent"
+            border.color: Theme.colors.line; border.width: framed ? Theme.line.HAIR : 0
+            Repeater {
+                id: pages
+                model: controller.pages
+                M.PhaseLoader {
+                    id: phaseLoader
+                    required property var modelData
                     objectName: "page_"+modelData.id
-                    // a page not in view does not follow a drag; the page in view follows it, unless held
-                    anchors.fill: shown && !(workspace.resizing && workspace.holdContent) ? parent : undefined
-                    anchors.margins: modelData.framed ? Theme.layout.PAD : 0
+                    // a page not in view keeps its size (a drag, the workspace of another page); the page in view follows
+                    // the centre, unless held during a drag or while its workspace is put (settledPhase)
+                    readonly property real pad: modelData.framed && !modelData.flush ? Theme.layout.PAD : 0
+                    readonly property bool follows: shown && root.settledPhase===modelData.id && !(workspace.resizing && workspace.holdContent)
+                    property real heldWidth: 0; property real heldHeight: 0
+                    x: pad; y: pad
+                    width: follows ? parent.width-2*pad : heldWidth
+                    height: follows ? parent.height-2*pad : heldHeight
+                    onWidthChanged: if(follows) heldWidth=width
+                    onHeightChanged: if(follows) heldHeight=height
                     property bool visited: false
-                    M.PhaseFade { current: root.phase===modelData.id; leaving: root.leavingPhase===modelData.id }
-                    shown: root.phase===modelData.id
+                    property bool preloaded: false
+                    property bool preloadFailed: false
+                    property Component preloadComponent: null
+                    function sizeForPreparation() {
+                        const area = workspace.preparationArea(modelData.id)
+                        heldWidth = area.width - 2 * pad
+                        heldHeight = area.height - 2 * pad
+                    }
+                    function inspectPreparation() {
+                        const warmup = pagePreloader.item
+                        if (warmup?.loading === phaseLoader) warmup.inspectLater.ask()
+                    }
+                    onContentReadyChanged: if (contentReady) inspectPreparation()
+                    onStatusChanged: if (status === Loader.Error) inspectPreparation()
+                    M.PhaseFade {
+                        current: phaseLoader.shown
+                        leaving: root.leavingPhase === modelData.id
+                        // Let visibility-dependent layouts (split cards, tables) settle
+                        // without painting or accepting input on the hidden page.
+                        retained: phaseLoader.budgetedPreparation && phaseLoader.contentReady && modelData.id === root.preloadFirst
+                    }
+                    // A visit may precede the next idle turn. Drop the invalid
+                    // incubation before the foreground loader can promote it.
+                    shown: root.phase === modelData.id
+                        && !(pagePreloader.item?.loading === phaseLoader && pagePreloader.item.restartPending)
                     onShownChanged: if(shown) { visited=true; if(item) item.forceActiveFocus() }
                     onLoaded: if(shown && item) item.forceActiveFocus()
-                    wanted: visited || shown
-                    source: modelData.source
+                    // On the first visit use the normal foreground loading policy. Keeping
+                    // a visited page alive must not depend on a hidden preload's lifetime.
+                    budgetedPreparation: !visited && pagePreloader.item?.loading === phaseLoader && pagePreloader.item.creating
+                    wanted: visited || shown || preloaded || budgetedPreparation
+                    source: preloadComponent ? "" : modelData.source
+                    sourceComponent: preloadComponent
                 }
             }
         }
         Repeater {
             model: ["left","right","bottom"]
             MouseArea {
+                id: handle
                 required property string modelData
                 objectName: modelData+"ResizeHandle"
                 visible: workspace.has(modelData)
@@ -899,6 +1219,7 @@ T.ApplicationWindow {
                 // Daniel 21/11/2026 (Meridiana's borders jerky in every phase): one size for each turn of the events, as a
                 // column's edge (DataHeader): the pointer gives several moves in a frame, the page is laid out once
                 property point at
+                M.Later { id: stepLater; onTriggered: handle.apply() }
                 function apply(done) {
                     if(!pressed && !done) return
                     workspace.stepped()
@@ -909,7 +1230,7 @@ T.ApplicationWindow {
                 onPositionChanged: mouse => {
                     if(!pressed) return
                     at=mapToItem(workspace,mouse.x,mouse.y)
-                    Qt.callLater(apply)
+                    stepLater.ask()
                 }
                 onReleased: { apply(true); settle(); workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
                 Rectangle { anchors.centerIn: parent; width: parent.vertical ? parent.width : Theme.line.HAIR
@@ -1028,50 +1349,17 @@ T.ApplicationWindow {
     // R536 (Daniel: «le schede che si spostano devono superare le scritte al fondo»): the bar at the foot under the
     // window's content, so a card carried, floating or docked low is drawn over its words, never under them (the
     // window has no background item: below the content there is only its colour).
-    footer: RowLayout {
+    footer: StatusBar {
         z: -1
         Keys.onPressed: event => root.altPressed(event)
         Keys.onReleased: event => root.altReleased(event)
-        // R645 (Daniel 15/11/2026: «il testo e i simboli fuori scheda vorrei che avessero margine sopra quanto ne hanno
-        // sotto»): a control's height and Theme.layout.FOOT above and under it, and no gap over it (the cards end at its
-        // top): its signs 8 from the cards and 8 from the window's foot (until R645 19 and 10, until 23/11/2026 10 and 10)
-        height: Theme.size.CONTROL+2*Theme.layout.FOOT; spacing: Theme.space.XXS
-        // R486: as far from the window's side as the panels above and the bar's right end (Theme.layout.EDGE)
-        // R537 (study 38): a save told as Office and Blender do, in this bar: the tick of the checks when done, their
-        // stop sign for an error (in red, until its cross); the sentence of a save fades at its end (noticeFading).
-        readonly property string noticeKind: shell.noticeKind
-        M.Icon { id: statusNoticeIcon; objectName: "statusNoticeIcon"; Layout.leftMargin: Theme.layout.EDGE; Layout.alignment: Qt.AlignVCenter
-            visible: parent.noticeKind==="done" || parent.noticeKind.startsWith("error")
-            name: parent.noticeKind.startsWith("error") ? "symbol:fail" : "symbol:ok"; dimDisabled: false
-            width: Theme.icon.CONTROL-2; height: width; opacity: statusHint.opacity }
-        M.CopyLabel { id: statusHint; objectName: "statusHint"; Layout.leftMargin: statusNoticeIcon.visible ? Theme.space.XS : Theme.layout.EDGE; Layout.alignment: Qt.AlignVCenter; text: shell.notice || shell.summary
-            textStyle: "secondary"; Layout.fillWidth: true; elide: Text.ElideRight
-            color: parent.noticeKind.startsWith("error") ? Theme.colors.danger : Theme.colors[spec.tone]
-            opacity: parent.noticeKind==="done" && shell.noticeFading ? 0 : 1
-            Behavior on opacity { NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motion.SLOW; easing.type: Theme.motion.EASE } }
-            // a sentence cut by a narrow window, whole under the pointer
-            HoverHandler { id: statusHintHover }
-            M.ToolTip { visible: statusHintHover.hovered && statusHint.truncated; text: statusHint.text } }
-        M.ProgressBar { objectName: "statusSaving"; visible: parent.noticeKind==="busy"; indeterminate: true
-            Layout.preferredWidth: 80; Layout.alignment: Qt.AlignVCenter }
-        M.Button { objectName: "statusSaveAs"; flat: true; text: shell.words.saveAs; visible: parent.noticeKind==="error"; padding: Theme.space.S
-            onClicked: { shell.dismissNotice(); shell.trigger("save_as") } }
-        M.Button { objectName: "statusNoticeClose"; flat: true; iconName: "x"; tip: shell.words.close; visible: parent.noticeKind.startsWith("error")
-            padding: Theme.space.S; onClicked: shell.dismissNotice() }
-        M.Button { objectName: "arrangeUndo"; flat: true; text: shell.words.undo; visible: root.arrangeUndo!==null; padding: Theme.space.S; onClicked: root.undoArrange() }
-        // R598 (study 48): the one bar of the heavy jobs, the year among them (backend/work.py adopts its progress)
-        WorkBar { id: statusProgress; Layout.alignment: Qt.AlignVCenter }
-        // R623 (Daniel 15/11/2026: «togli da qua sotto in basso a destra i vari segnetti di to fix, to check, to know»):
-        // no counts of the checks in this bar; they are in the Checks panel (Ctrl+J, Ctrl+Shift+M, the panels' menu)
-        // ui/window.py: measure_label: what the selection measures. Where the pointer is went to the plan, by the
-        // scale (R484): here its width changed at every step of the pointer and moved the counts and the progress.
-        StatusButton { objectName: "statusPanelLeft"; Layout.preferredWidth: Theme.size.CONTROL; visible: workspace.has("left") || workspace.edgeCards("left").titles.length>0; iconName: "panel-left"; tip: shell.sideTip("left",workspace.edgeCards("left")); seen: workspace.has("left"); onClicked: workspace.toggleEdge("left")
-            TapHandler { acceptedButtons: Qt.RightButton; onTapped: panelMenu.open() } }
-        StatusButton { objectName: "statusPanelBottom"; Layout.preferredWidth: Theme.size.CONTROL; visible: workspace.has("bottom") || workspace.edgeCards("bottom").titles.length>0; iconName: "panel-bottom"; tip: shell.sideTip("bottom",workspace.edgeCards("bottom")); seen: workspace.has("bottom"); onClicked: workspace.toggleEdge("bottom")
-            TapHandler { acceptedButtons: Qt.RightButton; onTapped: panelMenu.open() } }
-        StatusButton { objectName: "statusPanelRight"; Layout.preferredWidth: Theme.size.CONTROL; visible: workspace.has("right") || workspace.edgeCards("right").titles.length>0; iconName: "panel-right"; tip: shell.sideTip("right",workspace.edgeCards("right")); seen: workspace.has("right"); onClicked: workspace.toggleEdge("right")
-            TapHandler { acceptedButtons: Qt.RightButton; onTapped: panelMenu.open() } }
-        Item { Layout.preferredWidth: Theme.space.L }
+        shell: root.shell; workspace: workspace; panelMenu: panelMenu
+        undoShown: root.arrangeUndo!==null
+        onUndoArrange: root.undoArrange()
+        // an assistant trusted for the session (gui/casa/mcp_link.py): a sign while it lasts, a click ends it
+        buttons: StatusButton { objectName: "assistantTrust"; Layout.preferredWidth: Theme.size.CONTROL
+            visible: root.controller.assistantTrusted; iconName: "lock-open"; tip: root.controller.assistantTip
+            onClicked: root.controller.endAssistantTrust() }
     }
     CloseDialog {}
     RecoveryDialog {}

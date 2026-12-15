@@ -14,6 +14,7 @@ T.AbstractButton {
     id: root
     readonly property bool helpMark: true     // how a test finds every help mark of a window
     property string helpKey: ""
+    signal exampleSelected(string example)
     readonly property string helpId: helpKey      // the help key and «What's this?» on the mark itself (Workbench.helpFrom)
     property string tip: ""
     // where the bubble opens (Help.qml): "panel" over a section's title, "tile" under a tile, "card" under the

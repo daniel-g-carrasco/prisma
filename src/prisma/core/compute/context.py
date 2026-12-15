@@ -1,9 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Cooperative computation context, independent of UI and process ownership."""
 
+import threading
+
 
 class Cancelled(Exception):
     """The caller cancelled a computation at a safe checkpoint."""
+
+
+STOP = threading.Event()
+
+
+def checkpoint():
+    """A safe checkpoint deep in a computation in its dedicated process."""
+    if STOP.is_set():
+        raise Cancelled()
 
 
 class Context:

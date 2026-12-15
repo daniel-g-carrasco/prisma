@@ -1,6 +1,9 @@
 import QtQuick
+import QtQuick.Layouts
 import Casa.Theme
 Segments {
+    Layout.alignment: Qt.AlignHCenter
+    Layout.maximumWidth: parent ? parent.width : implicitWidth
     dimDisabled: false
     segmentExtra: 0
     padding: Theme.space.XS

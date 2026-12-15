@@ -40,11 +40,14 @@ Item {
             delegate: M.MenuEntry {
                 required property var modelData
                 objectName: modelData.separator ? "phaseMoreLine" : "phaseMore_" + modelData.command
+                // R731: a command whose job runs says how to stop it and is not started again
+                readonly property string busyTip: !modelData.separator && typeof work !== "undefined" && work !== null
+                    ? work.busyCommands[modelData.command] || "" : ""
                 entry: modelData.separator ? ({separator: true})
-                    : ({text: modelData.title, icon: shell.commandIcon[modelData.command] || modelData.icon, keys: modelData.keys, tip: "",
-                        note: shell.commandNote[modelData.command] || "",
-                        checked: shell.commandChecked[modelData.command] === true,
-                        enabled: modelData.enabled && shell.commandEnabled[modelData.command] !== false})
+                    : ({text: modelData.title, icon: commandStates[modelData.command]?.currentIcon || modelData.icon, keys: modelData.keys, tip: "",
+                        note: busyTip || commandStates[modelData.command]?.note || "",
+                        checked: commandStates[modelData.command]?.checked === true,
+                        enabled: !busyTip && modelData.enabled && commandStates[modelData.command]?.enabled !== false})
                 onTriggered: if (!modelData.separator) shell.trigger(modelData.command)
             }
             onObjectAdded: (index, object) => menu.insertItem(index, object)

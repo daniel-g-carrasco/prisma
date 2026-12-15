@@ -13,6 +13,9 @@ msgstr "Adapt"
 msgid "Additional settings"
 msgstr "Altre impostazioni"
 
+msgid "After"
+msgstr "Dopo"
+
 msgid "Again"
 msgstr "Again"
 
@@ -21,6 +24,12 @@ msgstr "All files (*)"
 
 msgid "All of them: {names} (the right button too)"
 msgstr "Tutti: {names} (anche col tasto destro)"
+
+msgid "Allow for this session"
+msgstr "Consenti per questa sessione"
+
+msgid "Allow the assistant to read this document?"
+msgstr "Consentire all'assistente di leggere questo documento?"
 
 msgid "Alt with a letter or a digit opens the menus"
 msgstr "Alt con una lettera o una cifra apre i menu"
@@ -37,8 +46,17 @@ msgstr "Aspetto"
 msgid "Apply"
 msgstr "Applica"
 
+msgid "Apply these changes?"
+msgstr "Applicare queste modifiche?"
+
 msgid "As the system"
 msgstr "Come il sistema"
+
+msgid "Assistant"
+msgstr "Assistente"
+
+msgid "Assistant connected"
+msgstr "Assistente collegato"
 
 msgid "Back"
 msgstr "Torna al lavoro"
@@ -54,6 +72,9 @@ msgstr "Fondi"
 
 msgid "Bar of the phase"
 msgstr "Barra della fase"
+
+msgid "Before"
+msgstr "Prima"
 
 msgid "Blue"
 msgstr "Blu"
@@ -82,8 +103,17 @@ msgstr "Casa"
 msgid "Cell text"
 msgstr "Testo della cella"
 
+msgid "Change and download"
+msgstr "Modifiche e scaricamento"
+
+msgid "Change and export…"
+msgstr "Modifiche ed esportazione…"
+
 msgid "Change the shortcuts used by menus and commands."
 msgstr "Modifica le scorciatoie dei menu e dei comandi."
+
+msgid "Change, export and download…"
+msgstr "Modifiche, esportazione e scaricamento…"
 
 msgid "Changes are saved immediately."
 msgstr "Le modifiche vengono salvate subito."
@@ -96,6 +126,9 @@ msgstr "Scegli un file o un elemento recente."
 
 msgid "Choose a file or folder."
 msgstr "Scegli un file o una cartella."
+
+msgid "Choose a folder for new files"
+msgstr "Scegli una cartella per i file nuovi"
 
 msgid "Choose…"
 msgstr "Scegli…"
@@ -118,6 +151,9 @@ msgstr "Comando"
 msgid "Commands"
 msgstr "Comandi"
 
+msgid "Connect an assistant"
+msgstr "Collega un assistente"
+
 msgid "Copy"
 msgstr "Copia"
 
@@ -136,6 +172,12 @@ msgstr "Copia descrizione"
 msgid "Copy draft"
 msgstr "Copia bozza"
 
+msgid "Copy for Claude Code"
+msgstr "Copia per Claude Code"
+
+msgid "Copy for Codex"
+msgstr "Copia per Codex"
+
 msgid "Copy formula (LaTeX)"
 msgstr "Copia formula (LaTeX)"
 
@@ -151,11 +193,17 @@ msgstr "Copia righe"
 msgid "Copy selected rows"
 msgstr "Copia righe selezionate"
 
+msgid "Copy the code"
+msgstr "Copia il codice"
+
 msgid "Copy values"
 msgstr "Copia valori"
 
 msgid "Copy with headers"
 msgstr "Copia con intestazioni"
+
+msgid "Create this new file?"
+msgstr "Creare questo file nuovo?"
 
 msgid "Ctrl+Alt is AltGr on an Italian keyboard: Ctrl+Alt+E writes €"
 msgstr "Ctrl+Alt è AltGr sulla tastiera italiana: Ctrl+Alt+E scrive €"
@@ -190,11 +238,20 @@ msgstr "Descrivi cosa è successo."
 msgid "Description"
 msgstr "Descrizione"
 
+msgid "Destination"
+msgstr "Destinazione"
+
 msgid "Details"
 msgstr "Dettagli"
 
 msgid "Discard"
 msgstr "Scarta"
+
+msgid "Disconnect"
+msgstr "Scollega"
+
+msgid "Disconnect assistant"
+msgstr "Scollega assistente"
 
 msgid "Dock"
 msgstr "Aggancia"
@@ -204,6 +261,9 @@ msgstr "Non salvare"
 
 msgid "Done"
 msgstr "Fatto"
+
+msgid "Download from the source?"
+msgstr "Scaricare dalla fonte?"
 
 msgid "English"
 msgstr "English"
@@ -255,6 +315,30 @@ msgstr "Icone"
 
 msgid "Icons only"
 msgstr "Solo icone"
+
+msgid "Install the optional MCP dependencies first."
+msgstr "Installa prima le dipendenze facoltative per MCP."
+
+msgid "No"
+msgstr "No"
+
+msgid "No answer within {n} seconds is No."
+msgstr "Senza risposta entro {n} secondi vale No."
+
+msgid "Open a document first."
+msgstr "Apri prima un documento."
+
+msgid "Read and navigate"
+msgstr "Lettura e navigazione"
+
+msgid "Read only"
+msgstr "Sola lettura"
+
+msgid "Read, navigate and change"
+msgstr "Lettura, navigazione e modifiche"
+
+msgid "Redo the change?"
+msgstr "Ripetere la modifica?"
 
 msgid "Small buttons on two rows"
 msgstr "Pulsanti piccoli su due file"
@@ -484,6 +568,9 @@ msgstr "Dimensione del testo"
 msgid "Small (12 px)"
 msgstr "Piccolo (12 px)"
 
+msgid "Stop trusting"
+msgstr "Togli la fiducia"
+
 msgid "System"
 msgstr "Sistema"
 
@@ -499,11 +586,17 @@ msgstr "Il tasto Super (Windows) è del sistema e di Niri"
 msgid "The arrangement you left for this shape of the window is back."
 msgstr "È tornata la disposizione lasciata per questa forma della finestra."
 
+msgid "The code is copied: restart the app's server in the assistant. The first time, add the server with the line for Claude Code or for Codex, then copy the code again."
+msgstr "Il codice è copiato: riavvia il server del programma nell'assistente. La prima volta aggiungi il server con la riga per Claude Code o per Codex, poi copia di nuovo il codice."
+
 msgid "The colour is used as it is."
 msgstr "Il colore è usato com'è."
 
 msgid "The cross of a notice that stays (R537: an error of a save)."
 msgstr "The cross of a notice that stays (R537: an error of a save)."
+
+msgid "The local connection could not be opened."
+msgstr "Non è stato possibile aprire il collegamento locale."
 
 msgid "The panels are back as at the first start. {keys} again within {seconds} seconds brings back the arrangement before."
 msgstr "I pannelli sono tornati come al primo avvio. {keys} di nuovo entro {seconds} secondi riporta la disposizione di prima."
@@ -520,6 +613,9 @@ msgstr "La finestra ha cambiato forma: {what}."
 msgid "Theme"
 msgstr "Tema"
 
+msgid "This session is trusted: changes and new files ask no more."
+msgstr "Sessione in fiducia: modifiche e file nuovi non chiedono più conferma."
+
 msgid "Title"
 msgstr "Titolo"
 
@@ -528,6 +624,9 @@ msgstr "Barra degli strumenti"
 
 msgid "Tools"
 msgstr "Strumenti"
+
+msgid "Totals"
+msgstr "Totali"
 
 msgid "Under the row of the phases"
 msgstr "Sotto la riga delle fasi"
@@ -538,6 +637,9 @@ msgstr "Annulla"
 msgid "Undo the last change"
 msgstr "Annulla l'ultima modifica"
 
+msgid "Undo the last change?"
+msgstr "Annullare l'ultima modifica?"
+
 msgid "Ungroup"
 msgstr "Separa"
 
@@ -547,11 +649,17 @@ msgstr "Usa"
 msgid "Use colour"
 msgstr "Use colour"
 
+msgid "What may the assistant do with {name}?"
+msgstr "Che cosa può fare l'assistente con {name}?"
+
 msgid "Where"
 msgstr "Dove"
 
 msgid "Words under the icons"
 msgstr "Testo sotto le icone"
+
+msgid "Yes"
+msgstr "Sì"
 
 msgid "checks"
 msgstr "verifiche"
@@ -634,6 +742,9 @@ msgstr "{keys} è usato da {what}: lì smetterebbe di funzionare."
 msgid "{n} more in the arrow"
 msgstr "ancora {n} nella freccia"
 
+msgid "{n} more rows"
+msgstr "altre {n} righe"
+
 msgid "{side}, hidden: {cards}"
 msgstr "{side}, nascosto: {cards}"
 
@@ -683,3 +794,18 @@ msgstr "Sottile"
 
 msgid "Automatic: thin from 24 px"
 msgstr "Automatico: sottile da 24 px"
+
+msgid "Performance"
+msgstr "Prestazioni"
+
+msgid "Memory use"
+msgstr "Uso della memoria"
+
+msgid "Save resources"
+msgstr "Risparmia"
+
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "Use all resources"
+msgstr "Usa tutto"

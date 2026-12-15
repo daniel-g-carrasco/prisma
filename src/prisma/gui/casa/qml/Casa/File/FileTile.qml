@@ -7,7 +7,12 @@ Rectangle {
     required property var tile
     signal triggered(string action)
     property real descriptionHeight: Math.max(description.implicitHeight, Theme.text.description.size * 2.5)
+    // the formats beside the button when both fit on its line, otherwise on a line of their own above it (large text
+    // in a narrow tile: «Salva con nome…» covered «.casa», test_confini R406)
+    readonly property bool stacked: formats.width > 0
+        && title.x + formats.width + Theme.space.M + action.width > root.width - Theme.space.XL
     implicitHeight: Theme.space.L * 2 + title.implicitHeight + descriptionHeight + Theme.space.S * 3 + action.height
+        + (stacked ? formats.height + Theme.space.S : 0)
     color: Theme.colors.field
     radius: Theme.radius.CARD
     M.Icon { id: mark; x: Theme.space.XL; y: M.ControlMetrics.firstLineMiddle(title) - height / 2
@@ -24,7 +29,9 @@ Rectangle {
         text: root.tile.description; textStyle: "description"; wrapMode: Text.WordWrap
     }
     Row {
-        x: title.x; anchors.verticalCenter: action.verticalCenter
+        id: formats
+        x: title.x
+        y: root.stacked ? action.y - Theme.space.S - height : action.y + (action.height - height) / 2
         spacing: Theme.space.S
         Repeater {
             model: root.tile.formats ? root.tile.formats.split(" · ") : []

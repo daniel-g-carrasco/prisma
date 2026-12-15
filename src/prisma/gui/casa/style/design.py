@@ -117,10 +117,11 @@ class Text:
     DESCRIPTION = TextStyle("description", Type.BODY, Type.REGULAR, "text2")  # a sentence that explains
     CONTROL = TextStyle("control", Type.CONTROL, Type.REGULAR)               # a tab, a segment, a state
     SECONDARY = TextStyle("secondary", Type.SMALL, Type.REGULAR, "text2")    # notes, status bar, tools, axes
+    STATUS = TextStyle("status", Type.SMALL, Type.SEMIBOLD)                  # a button's word in the status bar
     CAPTION = TextStyle("caption", Type.CAPTION, Type.REGULAR, "muted")      # ticks, formats, sources
     LABEL = TextStyle("label", Type.CAPTION, Type.SEMIBOLD, "muted", True)   # sections, counts
     GROUP = TextStyle("group", Type.TINY, Type.REGULAR, "muted", True)       # the names of the bar's groups (R159)
-    ALL = (DISPLAY, HEADING, TITLE, STRONG, BODY, DESCRIPTION, CONTROL, SECONDARY, CAPTION, LABEL, GROUP)
+    ALL = (DISPLAY, HEADING, TITLE, STRONG, BODY, DESCRIPTION, CONTROL, SECONDARY, STATUS, CAPTION, LABEL, GROUP)
     BUTTON = STRONG             # the word of a push button, the phase in hand: what stands out
 
     @classmethod
@@ -136,7 +137,7 @@ class Text:
 TEXT_SIZES = {"small": -1, "medium": 0, "large": 1}
 _SIZES = {name: getattr(Type, name) for name in ("TINY", "CAPTION", "SMALL", "BODY", "TITLE", "HEADING", "DISPLAY")}
 _STYLES = {name: getattr(Text, name) for name in ("DISPLAY", "HEADING", "TITLE", "STRONG", "BODY", "DESCRIPTION",
-                                                  "CONTROL", "SECONDARY", "CAPTION", "LABEL", "GROUP")}
+                                                  "CONTROL", "SECONDARY", "STATUS", "CAPTION", "LABEL", "GROUP")}
 
 
 def set_text_size(choice: str) -> None:
@@ -254,6 +255,7 @@ class Motion:
     """Durations in milliseconds; with less motion they are nought (Motion.of)."""
     FAST = 110          # a little window comes, a hover
     QUICK = 130         # Meridio's bubble goes (Daniel, 25/10/2026: «130 ms»; his slide is his own, 320, R155)
+    STALL = 1500        # Finish a visible page that is still incubating after this wait.
     NORMAL = 180        # a page changes, a section opens
     SLOW = 240          # something large moves (a panel slides), the 3D camera glides to a view
     CAREFUL = 360       # a delicate movement: the cards making room for a panel carried over them, the panel
@@ -279,6 +281,7 @@ class Motion:
     EASE = "OutCubic"           # every movement: quick at the start, settling at the end
     EASE_IN = "InCubic"         # what goes away (Meridio's bubble closing): slow at the start, gone at the end
     EASE_SWING = "InOutQuad"    # a back and forth that loops (a progress bar without an end)
+    EASE_COAST = "OutExpo"      # scrolling that continues after a gesture
 
     @staticmethod
     def of(ms: int, reduced: bool) -> int:

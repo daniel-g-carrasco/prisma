@@ -31,8 +31,9 @@ T.Dialog {
     // a control of his has the keyboard. When what had it is hidden (his bubble closed with Esc) Qt leaves the focus to
     // the scope round it, an item of no size of the stage (its popup, its Loader): nobody's, and the window takes it back
     readonly property bool keyboardAway: keyboardOver !== null && bodyRoom.focused.width > 0 && bodyRoom.focused.height > 0
-    onKeyboardOverChanged: if (opened && keyboardOver !== null && !keyboardAway) Qt.callLater(takeKeyboardBack)
-    onKeyboardAwayChanged: if (opened && keyboardOver !== null && !keyboardAway) Qt.callLater(takeKeyboardBack)
+    onKeyboardOverChanged: if (opened && keyboardOver !== null && !keyboardAway) keyboardLater.ask()
+    onKeyboardAwayChanged: if (opened && keyboardOver !== null && !keyboardAway) keyboardLater.ask()
+    property Later keyboardLater: Later { onTriggered: root.takeKeyboardBack() }
     function takeKeyboardBack() { if (opened && keyboardOver !== null && !keyboardAway) root.forceActiveFocus(Qt.OtherFocusReason) }
     closePolicy: keyboardAway ? T.Popup.NoAutoClose : T.Popup.CloseOnEscape
     Shortcut { sequences: ["Return", "Enter"]; enabled: root.opened && root.enabled && root.acceptOnReturn && acceptButton.visible && root.acceptEnabled && !root.keyboardAway
@@ -41,6 +42,8 @@ T.Dialog {
     // R518: the window's other actions (copy the table, new product, remove the storage) stand on the same row of
     // buttons, at its left, in this order: [{text, enabled}]; the window stays open. One row of buttons per window.
     property var actions: []
+    // a job of this window (a row of `work.slots`): shown in its foot, over the buttons, while it runs (M.WorkRow)
+    property var footerJob: ({})
     signal actionTriggered(int index)
     // a window that closes only when what it was given is good: false keeps it open (the value of a field)
     property var acceptCheck: null
@@ -114,7 +117,7 @@ T.Dialog {
     y: kept.y
     property Translate pastShift: Translate { x: root.pastLeft }
     Component.onCompleted: bodyRoom.parent.transform = [pastShift]
-    onAboutToShow: { placed = false; chosen = DialogSizes.of(sizeKey) }
+    onAboutToShow: { placed = false; chosen = DialogSizes.of(sizeKey); revealer.start() }
     onSizeKeyChanged: if (visible) chosen = DialogSizes.of(sizeKey)
     // the parent's corner in the room (the overlay over the whole main window)
     function roomCorner() { return parent && room ? parent.mapToItem(room, 0, 0) : Qt.point(0, 0) }
@@ -162,6 +165,10 @@ T.Dialog {
     bottomPadding: root.hasButtons ? ControlMetrics.dialogGap : ControlMetrics.dialogPad
     modal: true
     popupType: T.Popup.Item
+    // Only the drawing fades. Qt opens the modal and gives it focus immediately.
+    Reveal { id: revealer; item: root.contentItem; duration: Theme.motion.FAST }
+    opacity: visible ? revealer.shown : 1
+    onClosed: revealer.stop()
     // R628: the windows' step in Qt's overlay, under Meridio and under the menus and tooltips (design.Stack)
     z: Theme.stack.WINDOW
     focus: true
@@ -213,7 +220,7 @@ T.Dialog {
             contentHeight: holder.height
             interactive: contentHeight > height + .5
             boundsBehavior: Flickable.StopAtBounds
-            C.ScrollBar.vertical: ScrollBar { fades: false; parent: bodyRoom; x: bodyRoom.width + (root.rightPadding - width) / 2; height: bodyRoom.height }
+            C.ScrollBar.vertical: ScrollBar { fades: false; parent: bodyRoom; detachedView: view; x: bodyRoom.width + (root.rightPadding - width) / 2; height: bodyRoom.height }
             Item {
                 id: holder
                 width: view.width
@@ -252,20 +259,37 @@ T.Dialog {
     }
     // the foot: the other actions at the left, «Cancel» and the acceptance at the right, one row, as tall as its tallest
     // side (a window with only actions at the left keeps them inside its frame)
-    footer: Item { visible: root.hasButtons; implicitHeight: Math.max(actions.implicitHeight, others.implicitHeight) + ControlMetrics.dialogPad
-        Row { id: others; objectName: "dialogActions"; x: ControlMetrics.dialogPad; y: 0; spacing: ControlMetrics.dialogButtonGap
+    footer: Item {
+        readonly property real workHeight: jobLine.visible ? jobLine.implicitHeight + ControlMetrics.dialogGap : 0
+        visible: root.hasButtons
+        implicitHeight: workHeight + Math.max(actions.implicitHeight, others.implicitHeight) + ControlMetrics.dialogPad
+        WorkRow {
+            id: jobLine
+            objectName: "dialogWork"
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: ControlMetrics.dialogPad; topMargin: 0 }
+            ownCancel: root.rejectText === ""
+            row: root.footerJob
+        }
+        // A Row places its buttons at its next polish: a button just made (new actions of an open window) or just
+        // shown stood over the others until the next frame, and a click went to the last one (Meridiana's window test,
+        // 12/12/2026). Each row is laid out at once instead.
+        Row { id: others; objectName: "dialogActions"; x: ControlMetrics.dialogPad; y: parent.workHeight; spacing: ControlMetrics.dialogButtonGap
             Repeater { model: root.actions
+                onItemAdded: others.forceLayout()
                 Button { required property var modelData; required property int index
                     text: modelData.text; enabled: modelData.enabled !== false; visible: modelData.visible !== false
+                    onImplicitWidthChanged: others.forceLayout()
                     onClicked: root.actionTriggered(index) } } }
-        Row { id: actions; objectName: "dialogButtons"; anchors.right: parent.right; anchors.rightMargin: ControlMetrics.dialogPad; anchors.top: parent.top; spacing: ControlMetrics.dialogButtonGap
+        Row { id: actions; objectName: "dialogButtons"; anchors.right: parent.right; anchors.rightMargin: ControlMetrics.dialogPad; y: parent.workHeight; spacing: ControlMetrics.dialogButtonGap
             layoutDirection: Qt.platform.os === "windows" ? Qt.RightToLeft : Qt.LeftToRight
-            Button { id: rejectButton; objectName: "dialogReject"; text: root.rejectText; visible: text !== ""; onClicked: root.reject() }
-            Button { id: acceptButton; objectName: "dialogAccept"; text: root.acceptText; visible: text !== ""; enabled: root.acceptEnabled; onClicked: root.tryAccept() }
+            Button { id: rejectButton; objectName: "dialogReject"; text: root.rejectText; visible: text !== ""; onClicked: root.reject()
+                onVisibleChanged: actions.forceLayout(); onImplicitWidthChanged: actions.forceLayout() }
+            Button { id: acceptButton; objectName: "dialogAccept"; text: root.acceptText; visible: text !== ""; enabled: root.acceptEnabled; onClicked: root.tryAccept()
+                onVisibleChanged: actions.forceLayout(); onImplicitWidthChanged: actions.forceLayout() }
         }
     }
     background: Surface {
-        Component.onCompleted: Qt.callLater(() => adoptSiblings(parent)); objectName: "dialogFrame"; color: Theme.colors.window
+        Component.onCompleted: adoptSoon(); objectName: "dialogFrame"; color: Theme.colors.window
         border.color: Theme.colors.line; border.width: root.frameWidth }
     // R628: the grips, over the head, the body and the foot, on the frame's four sides and four corners, inside it (in
     // the margin, where there is no control), with nothing drawn: the pointer says what they do. Not in the content's
@@ -320,5 +344,5 @@ T.Dialog {
             }
         }
     }
-    T.Overlay.modal: ModalVeil { }
+    T.Overlay.modal: ModalVeil { progress: revealer.shown }
 }

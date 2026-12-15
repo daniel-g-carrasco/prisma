@@ -14,6 +14,7 @@ class TableState(QObject):
         self._current = ''
         self._column = ''
         self._selected = []
+        self._single = False
         self._anchor = ''
         self._offset = 0.0
         self._lead = ''
@@ -38,6 +39,7 @@ class TableState(QObject):
             self.model.rowsAboutToBeRemoved.disconnect(self._removing)
             self.model.rowsInserted.disconnect(self._rows_changed)
             self.model.rowsRemoved.disconnect(self._rows_changed)
+            self.model.rowsMoved.disconnect(self._rows_changed)
         self.model = model
         self.clear()
         if model:
@@ -46,6 +48,7 @@ class TableState(QObject):
             model.rowsAboutToBeRemoved.connect(self._removing)
             model.rowsInserted.connect(self._rows_changed)
             model.rowsRemoved.connect(self._rows_changed)
+            model.rowsMoved.connect(self._rows_changed)
 
     def _rows_changed(self, *_):
         self.changed.emit()
@@ -79,14 +82,41 @@ class TableState(QObject):
     def set_filter_active(self, active):
         self._filter_active = active
 
+    @Slot(bool)
+    def set_single_selection(self, single):
+        self._single = single
+        if single and len(self._selected) > 1:
+            self.choose(self._current if self._current in self._selected else self._selected[0], 0)
+
+    @Slot(str, result=bool)
+    def selectable(self, key):
+        predicate = getattr(self.model, 'rowSelectable', None)
+        return bool(key) and (predicate is None or predicate(key))
+
+    def _standalone(self, key):
+        """An insertion row may be selected on its own but never as part of a range or Select All."""
+        predicate = getattr(self.model, 'rowStandalone', None)
+        return bool(predicate and predicate(key))
+
+    def _in_group(self, key):
+        return self.selectable(key) and not self._standalone(key)
+
     @Slot(str, int)
     def choose(self, key, modifiers):
         if not self.model or self.model.rowForKey(key) < 0:
             return
+        if not self.selectable(key):
+            self.set_current(key)
+            return
+        if self._single or self._standalone(key):
+            modifiers = 0
+        elif modifiers and len(self._selected) == 1 and self._standalone(self._selected[0]):
+            self._selected = []
         if modifiers & 0x02000000 and self._lead:
             a, b = self.model.rowForKey(self._lead), self.model.rowForKey(key)
             a = max(0, a)
             interval = [self.model.rowKey(r) for r in range(min(a, b), max(a, b)+1)]
+            interval = [k for k in interval if self._in_group(k)]
             self._selected = list(dict.fromkeys(self._selected+interval)) if modifiers & 0x04000000 else interval
         elif modifiers & 0x04000000:
             self._selected = [k for k in self._selected if k != key] if key in self._selected else self._selected + [key]
@@ -102,8 +132,15 @@ class TableState(QObject):
         """Ctrl+A: every row the view shows (after the filters); the current row stays, or the first becomes it."""
         if not self.model or not self.model.rowCount():
             return
-        self._selected = [self.model.rowKey(r) for r in range(self.model.rowCount())]
-        if self.model.rowForKey(self._current) < 0:
+        eligible = (k for r in range(self.model.rowCount()) if self._in_group(k := self.model.rowKey(r)))
+        if self._single:
+            key = self._current
+            if not self.selectable(key):
+                key = next((k for k in self._selected if self.selectable(k)), '') or next(eligible, '')
+            self._selected = [key] if key else []
+        else:
+            self._selected = list(eligible)
+        if self._selected and self._current not in self._selected:
             self._current = self._selected[0]
         self._lead = self._lead if self.model.rowForKey(self._lead) >= 0 else self._current
         self.changed.emit()
@@ -150,14 +187,17 @@ class TableState(QObject):
 
     def _removing(self, parent, first, last):
         removed = {self.model.rowKey(i) for i in range(first, last+1)}
-        mother = self.model.rowKey(first-1)
+        mother = self.model.rowKey(first-1) or self.model.rowKey(last+1)
+        if self._anchor in removed:
+            self._anchor = mother
+            self._offset = 0.0
         if self._current in removed:
             self._current = mother
         if self._lead in removed:
             self._lead = mother
         if removed.intersection(self._selected):
             self._selected = [k for k in self._selected if k not in removed]
-            if mother and mother not in self._selected:
+            if self.selectable(mother) and mother not in self._selected:
                 self._selected.append(mother)
         self.changed.emit()
 
@@ -174,6 +214,8 @@ class TableState(QObject):
             row = max(row, 0)
             if self.model.rowForKey(self._current) < 0:
                 self._current = self.model.rowKey(row)
-            self._selected = [k for k in self._selected if self.model.rowForKey(k) >= 0]
+            self._selected = [k for k in self._selected if self.model.rowForKey(k) >= 0 and self.selectable(k)]
+            if self._single:
+                self._selected = [self._current] if self._current in self._selected else self._selected[:1]
             self.restoreRequested.emit(row, self._offset if self.model.rowForKey(self._anchor) >= 0 else 0)
         self.changed.emit()

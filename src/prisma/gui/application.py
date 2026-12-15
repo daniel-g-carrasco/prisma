@@ -1,24 +1,61 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Load the Prisma development window with Casa."""
+"""Load the Prisma IFC viewer with Casa."""
 
 import json
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QtMsgType, QUrl, qInstallMessageHandler
+from PySide6.QtCore import QLocale, QTimer, QtMsgType, QUrl, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 
 from prisma import APP_ID, APP_NAME, SLUG
+from prisma.app.ifc import engine_qml_path
 from prisma.app.paths import shipped
 from prisma.gui.casa.controls import install_controls
 from prisma.gui.casa.resources import Resources
 from prisma.gui.style.design_values import SCALES_JSON
+from prisma.gui.viewer import Viewer
 from prisma.i18n import _, setup
 
 GUI_ROOT = Path(__file__).resolve().parent
-CHECKOUT = GUI_ROOT.parents[2]
+CHECKOUT = GUI_ROOT.parent if (GUI_ROOT.parent / "locale").is_dir() else GUI_ROOT.parents[2]
+
+
+def load_window(engine, language):
+    QLocale.setDefault(QLocale(language))
+    resources = Resources(GUI_ROOT / "casa")
+    install_controls(engine, resources=resources, translate=resources.translator(language), scales=json.loads(SCALES_JSON))
+    shared_qml = engine_qml_path()
+    if shared_qml is not None:
+        engine.addImportPath(str(shared_qml))
+    viewer = Viewer(engine)
+    engine.rootContext().setContextProperty("work", viewer)
+    engine.setInitialProperties({
+        "title": APP_NAME,
+        "statusTitle": _("No IFC model open"),
+        "viewer": viewer,
+        "words": {
+            "open": _("Open IFC…"),
+            "add": _("Add IFC…"),
+            "filter": _("IFC models (*.ifc *.IFC *.ifczip *.IFCZIP *.ifcZIP)"),
+            "undo": _("Undo section"),
+            "apply": _("Apply"),
+            "remove": _("Remove model"),
+            "fit": _("Fit scene"),
+            "section": _("Section box"),
+            "resetSection": _("Reset section"),
+            "rotateSection": _("Rotate box"),
+            "alignSection": _("Align to face"),
+            "rotateHint": _("Drag horizontally around the local axis. Hold Shift for free rotation."),
+            "alignHint": _("Click an IFC face to align the section box"),
+            "properties": _("Properties"),
+            "select": _("Select an object in the 3D view"),
+        },
+    })
+    engine.load(QUrl.fromLocalFile(str(GUI_ROOT / "qml" / "Window.qml")))
+    return viewer
 
 
 def run(language: str, *, smoke: bool = False) -> int:
@@ -31,9 +68,9 @@ def run(language: str, *, smoke: bool = False) -> int:
     if icon:
         app.setWindowIcon(QIcon(str(icon)))
 
-    resources = Resources(GUI_ROOT / "casa")
     warnings = []
     previous_handler = None
+    viewer = None
     if smoke:
         def capture(kind, _context, message):
             if kind in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
@@ -43,19 +80,14 @@ def run(language: str, *, smoke: bool = False) -> int:
 
     try:
         engine = QQmlApplicationEngine()
-        install_controls(engine, resources=resources, translate=resources.translator(language), scales=json.loads(SCALES_JSON))
-        engine.setInitialProperties({
-            "title": APP_NAME,
-            "statusTitle": _("IFC viewer in development"),
-            "statusDescription": _("IFC files cannot be opened in this development build."),
-        })
-        engine.load(QUrl.fromLocalFile(str(GUI_ROOT / "qml" / "Window.qml")))
+        viewer = load_window(engine, language)
         roots = engine.rootObjects()
         if not roots:
             return 1
+        roots[0].show()
         if smoke:
             if not roots[0].isVisible():
-                print("The development window did not open.", file=sys.stderr)
+                print("The viewer window did not open.", file=sys.stderr)
                 return 1
             title = roots[0].property("statusTitle")
             QTimer.singleShot(0, app.quit)
@@ -64,6 +96,8 @@ def run(language: str, *, smoke: bool = False) -> int:
             print(json.dumps({"platform": app.platformName(), "language": language, "title": title}))
         return int(bool(warnings or result)) if smoke else result
     finally:
+        if viewer is not None:
+            viewer.close()
         if smoke:
             qInstallMessageHandler(previous_handler)
             if warnings:

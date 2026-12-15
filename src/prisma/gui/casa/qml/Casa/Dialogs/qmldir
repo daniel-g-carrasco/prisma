@@ -4,3 +4,6 @@ DialogWindow 1.0 DialogWindow.qml
 FeedbackPage 1.0 FeedbackPage.qml
 FormFields 1.0 FormFields.qml
 ShortcutsPage 1.0 ShortcutsPage.qml
+FormPreviewLayout 1.0 FormPreviewLayout.qml
+SystemFileDialog 1.0 SystemFileDialog.qml
+McpReview 1.0 McpReview.qml

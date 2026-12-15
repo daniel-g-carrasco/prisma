@@ -16,4 +16,6 @@ Item {
         } }
         onClosed: if (controller.dialogController.current) dialogsBackend.cancel()
     }
+    // the assistant's request (Meridiana's mcpReview), when the host has a link (gui/casa/mcp_link.py)
+    McpReview { review: root.controller.assistantReview }
 }

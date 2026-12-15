@@ -1,0 +1,2 @@
+recursive-include po *.po
+include tools/compile_po.py tools/po_messages.py

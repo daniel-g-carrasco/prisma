@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import Casa.Controls as M
 import Casa.Theme
 
@@ -28,8 +27,8 @@ ColumnLayout {
     Flow {
         Layout.fillWidth: true; spacing: Theme.space.S
         M.Button { text: root.backend.labels.copy; onClicked: root.backend.copyDraft() }
-        M.Button { text: root.backend.labels.save; onClicked: save.open() }
+        M.Button { text: root.backend.labels.save; onClicked: save.ask({kind: "save", filters: ["Text (*.txt)"], suffix: "txt"}) }
         M.Button { text: root.backend.labels.open; enabled: root.backend.canShare; onClicked: root.backend.openDraft() }
     }
-    FileDialog { id: save; fileMode: FileDialog.SaveFile; nameFilters: ["Text (*.txt)"]; defaultSuffix: "txt"; onAccepted: root.backend.saveDraft(selectedFile.toString()) }
+    SystemFileDialog { id: save; onAccepted: (purpose, chosen) => root.backend.saveDraft(chosen.toString()) }
 }

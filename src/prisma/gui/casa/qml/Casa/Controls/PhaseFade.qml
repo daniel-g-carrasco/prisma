@@ -14,7 +14,7 @@ Item {
     property bool retained: false
     property bool ready: false
     Binding { target: root.target; property: "visible"; value: root.retained || root.current || root.leaving }
-    Binding { target: root.target; property: "enabled"; value: root.current }
+    Binding { target: root.target; property: "enabled"; value: root.current || !(root.leaving || root.retained || Theme.phaseMotion) }
     function update() {
         if (!ready || !target) return
         fade.stop()
@@ -29,7 +29,17 @@ Item {
             fade.start()
         }
     }
-    onCurrentChanged: update()
+    onCurrentChanged: {
+        // Hiding excludes pointer input but Qt can still send keys to an invisible focus item.
+        // Leave the enabled state of the entire subtree alone on an instant switch.
+        if (!current && target) {
+            const focused = target.Window.window?.activeFocusItem
+            for (let item = focused; item; item = item.parent) {
+                if (item === target) { focused.focus = false; break }
+            }
+        }
+        update()
+    }
     onLeavingChanged: if (!current) update()
     onSuppressedChanged: update()
     Component.onCompleted: { ready = true; target.opacity = current ? 1 : 0; if (current && animateEntry) update() }

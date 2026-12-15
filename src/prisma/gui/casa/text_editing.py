@@ -25,13 +25,39 @@ from shiboken6 import isValid
 class _ShortcutGuard(QObject):
     """Qt's read-only TextInput declines ShortcutOverride before its QML Keys handler.
 
-    Claim editing keys once at application level, before window/project shortcuts. Actual
-    editor operations still use TextActions; no duplicate QShortcut objects are installed.
+    Claim editing keys once, before window/project shortcuts. Actual editor operations still use
+    TextActions; no duplicate QShortcut objects are installed.
+
+    R706: the filter is on what the keys are for and nothing else: the text item that has the focus (a
+    key goes to it first, ShortcutOverride included) and, while a text menu is open, the windows (the
+    focus may then be anywhere). It was on the application: every event of every object of the program
+    (timers, repaints, queued calls, the pointer) entered Python, and each waited for the interpreter
+    whenever a Python thread was at work: 1.8 s of the window's thread in a zoom of a 10 000-module plan.
     """
     def __init__(self, app):
         super().__init__(app)
         self.actions = self.menu = None
-        app.installEventFilter(self)
+        self._item = None               # the text item watched: the one with the focus
+        self._windows = []              # the windows watched while a text menu is open
+        app.focusObjectChanged.connect(self._follow)
+        self._follow(app.focusObject())
+
+    def _follow(self, focus):
+        """Watch the item with the focus when it is a text item of ours, and no other."""
+        if self._item is not None and isValid(self._item):
+            self._item.removeEventFilter(self)
+        self._item = focus if focus is not None and focus.property('textKeysEnabled') is not None else None
+        if self._item is not None:
+            self._item.installEventFilter(self)
+
+    def watch_windows(self, on: bool) -> None:
+        """While a text menu is open its keys are claimed wherever the focus is: at the windows."""
+        for window in self._windows:
+            if isValid(window):
+                window.removeEventFilter(self)
+        self._windows = list(QGuiApplication.allWindows()) if on else []
+        for window in self._windows:
+            window.installEventFilter(self)
 
     def eventFilter(self, watched, event):
         if event.type() not in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
@@ -39,6 +65,8 @@ class _ShortcutGuard(QObject):
         focus = QGuiApplication.focusObject()
         editor = focus is not None and focus.property('textKeysEnabled') is True
         active = self.actions is not None and isValid(self.actions) and self.menu is not None and isValid(self.menu)
+        if self._windows and not active:
+            self.watch_windows(False)       # the menu went without saying so
         if not editor and not active:
             return False
         command = next((name for key, name in (
@@ -82,11 +110,13 @@ class TextEditing(QObject):
     @Slot(QObject, QObject)
     def activateMenu(self, actions, menu):
         self._guard.actions, self._guard.menu = actions, menu
+        self._guard.watch_windows(True)
 
     @Slot(QObject)
     def deactivateMenu(self, menu):
         if self._guard.menu == menu:
             self._guard.actions = self._guard.menu = None
+            self._guard.watch_windows(False)
 
     @Property('QVariantMap', notify=changed)
     def labels(self):

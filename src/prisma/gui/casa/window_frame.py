@@ -3,10 +3,9 @@
 
 The title bar of the system follows the theme (Daniel 21/11/2026: «la barra del titolo di Windows debba seguire il
 colore di sfondo dell'applicazione (come ora in Meridiana)»): FrameTheme and its functions are Meridiana's
-(gui/backend/window_frame.py, R482, R544, R586), unchanged. Windows 11: bar, border and title in the ground and text of
-the background chosen (meridiana, tinted, grey), light or dark, veiled under a modal window; Windows 10: the light or
-dark bar alone. Wayland with Qt's own decoration: the application palette's Window and WindowText. A frame drawn by
-the window manager (X11, a compositor with server-side decorations, GNOME) stays the system's."""
+(gui/backend/window_frame.py, R482, R544, R586). Windows 11: bar, border and title follow the theme and the owner's
+modal veil. Windows 10: the light or dark bar alone. Wayland with Qt's own decoration keeps the theme's application
+palette; it cannot apply a per-window veil. A frame drawn by the window manager stays the system's."""
 import ctypes
 import os
 import sys
@@ -108,8 +107,7 @@ class FrameTheme(QObject):
         self.theme = theme
         app = QGuiApplication.instance()
         theme.changed.connect(self.apply)
-        if hasattr(theme, "veiled"):
-            theme.veiled.connect(self.apply)                                   # R586 (c)
+        theme.veiled.connect(self._veil_changed)                              # R586 (c)
         # a method of this object, not a lambda: the application outlives the window, and a lambda kept framing new
         # windows with the theme of a window already closed (its colours read as the bare Property: TypeError, r24-unita)
         app.focusWindowChanged.connect(self._focused)
@@ -119,15 +117,26 @@ class FrameTheme(QObject):
         if window is not None:
             self.frame(window)
 
+    @staticmethod
+    def _native_frame(window):
+        return (window.type() in (Qt.WindowType.Window, Qt.WindowType.Dialog)
+                and not window.flags() & Qt.WindowType.FramelessWindowHint)
+
+    @Slot(QObject)
+    def _veil_changed(self, window) -> None:
+        if (sys.platform == 'win32' and QGuiApplication.platformName() == 'windows'
+                and sys.getwindowsversion().build >= 22000 and self._native_frame(window)):
+            set_frame_colours(window, self.colours(window))
+
     def frame(self, window: QWindow) -> None:
         if not isinstance(self.theme.colors, dict):                            # the theme's window already taken apart
             return
-        if window.type() in (Qt.WindowType.Window, Qt.WindowType.Dialog):        # not a popup, not a tooltip
+        if self._native_frame(window):
             set_dark_frame(window, bool(self.theme.dark))
-            set_frame_colours(window, self.colours())                         # R544, R586, Windows 11
+            set_frame_colours(window, self.colours(window))                   # R544, R586, Windows 11
 
-    def colours(self) -> dict[str, QColor]:
-        veil = self.theme.veil_colour() if hasattr(self.theme, "veil_colour") else None
+    def colours(self, window=None) -> dict[str, QColor]:
+        veil = self.theme.veil_colour(window) if window is not None else None
         return frame_colours(self.theme.colors, veil)
 
     def apply(self) -> None:

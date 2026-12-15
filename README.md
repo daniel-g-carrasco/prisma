@@ -15,17 +15,19 @@
   <a href="LICENSE">Licence</a>
 </p>
 
-Prisma is being developed as a desktop viewer for **Industry Foundation Classes (IFC)** models on Windows and Linux. In the prototype, you can open a building and a second discipline’s model in the same view, then use a section box to look inside. The source IFC files stay unchanged as you move the camera or adjust a cut.
+Prisma is a desktop viewer in development for **Industry Foundation Classes (IFC)** models on Windows and Linux. It reads the source IFC files without modifying them.
 
 ## Explore a model
 
-- **Open several models.** Add a second IFC file to the scene while keeping the first in view. Each object retains its association with its source model.
-- **Inspect an object.** Select a wall or slab to look up its IFC class, name and GlobalId. Where the file provides them, you can also inspect property sets and quantities in the model’s own units.
-- **Navigate in 3D.** Use the view cube to switch orientation or fit the models back into the window after a close inspection.
+- Choose **Open IFC…** for the first model, then use **Add IFC…** to display another model alongside it. Choose an IFC file or an IFCZIP archive containing one IFC file. Use files that share the same project coordinates. If adding a file fails, the scene and selection stay available.
+- Choose **Remove model** and select a name to unload just that model. The source stays on disk.
+- With large models, the first piece appears while the rest loads. During navigation you may see simplified boxes until the camera stops.
+- Drag the view to orbit, scroll to zoom, or use **Fit scene** to frame all open models.
+- Click an object to see its source model, IFC class, name, STEP number and GlobalId. The **Properties** panel also shows the property sets and quantities supported by the reader, in the file’s own units.
 
 ## Section box
 
-Drag a face of the box to move the cut through the model. For a building that runs at an angle, rotate the box or align it to a face in the model. You can then move the cut along that direction.
+Choose **Section box** to clip all open models with one box. Drag a diamond handle to move its face. Choose **Rotate box**, select local X, Y or Z and drag horizontally in 1°, 5° or 15° steps. Hold Shift to turn freely, or enter an angle and choose **Apply**. **Align to face** uses a visible IFC face. **Undo section** restores the box before the last rotation, alignment or reset. **Reset section** restores the original box. Toggle **Section box** off for the full scene.
 
 <p align="center">
   <img src="docs/images/section-box.png" alt="Prisma showing two slabs inside a rotated section box, with diamond handles on its faces" width="380">
@@ -35,13 +37,13 @@ The Linux prototype displaying a synthetic IFC4 model. The diamonds are the hand
 
 ## Local tools
 
-The prototype supports the **Model Context Protocol (MCP)**. A local client can list objects and inspect their properties in the IFC files you select at startup. With view control enabled, it can also fit the scene into the window or align a section to a visible face. Camera and section changes apply to the current session.
+The optional local **Model Context Protocol (MCP)** service reads the IFC files chosen on the command line. It lists objects and reads property sets in a separate session. The standalone app does not expose live camera or section controls over MCP.
 
 ## Development status
 
-Prisma grew out of the IFC viewer in [Meridiana](https://github.com/daniel-g-carrasco/meridiana). The standalone viewer will use the shared IFC engine so that fixes to geometry and object inspection can serve both applications.
+Prisma grew out of the IFC viewer in [Meridiana](https://github.com/daniel-g-carrasco/meridiana). The standalone viewer uses the shared IFC reader, mesh builder, object inspection and Quick 3D scene, packaged locally from a pinned upstream revision.
 
-This repository provides a Qt development shell with English and Italian interfaces. The model loading, 3D viewport, object inspection, sectioning and local MCP tools shown above are still in the prototype. The shell cannot yet open IFC files. A Windows installer and a Linux package are not yet available.
+The English and Italian source builds open, inspect and section multiple IFC STEP models when the shared wheel is installed. The view cube changes orientation. With focus in the view, press P for parallel projection, F to fit or Home to return to the initial direction. Drag with the left button to orbit, the middle button to pan and use the wheel to zoom. There is no standalone installer yet.
 
 See [Contributing](CONTRIBUTING.md) for source startup and verification on Windows and Linux.
 

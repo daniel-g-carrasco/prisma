@@ -5,8 +5,98 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "IFC files cannot be opened in this development build."
-msgstr "Questa versione di sviluppo non può aprire file IFC."
+msgid "No IFC model open"
+msgstr "Nessun modello IFC aperto"
 
-msgid "IFC viewer in development"
-msgstr "Visualizzatore IFC in sviluppo"
+msgid "Open IFC…"
+msgstr "Apri IFC…"
+
+msgid "Add IFC…"
+msgstr "Aggiungi IFC…"
+
+msgid "IFC models (*.ifc *.IFC *.ifczip *.IFCZIP *.ifcZIP)"
+msgstr "Modelli IFC (*.ifc *.IFC *.ifczip *.IFCZIP *.ifcZIP)"
+
+msgid "Remove model"
+msgstr "Rimuovi modello"
+
+msgid "Fit scene"
+msgstr "Inquadra scena"
+
+msgid "Section box"
+msgstr "Riquadro di sezione"
+
+msgid "Reset section"
+msgstr "Ripristina sezione"
+
+msgid "Rotate box"
+msgstr "Ruota riquadro"
+
+msgid "Align to face"
+msgstr "Allinea alla faccia"
+
+msgid "Drag horizontally around the local axis. Hold Shift for free rotation."
+msgstr "Trascina in orizzontale per ruotare sull’asse locale. Tieni premuto Maiusc per la rotazione libera."
+
+msgid "Click an IFC face to align the section box"
+msgstr "Fai clic su una faccia IFC per allineare il riquadro di sezione"
+
+msgid "Properties"
+msgstr "Proprietà"
+
+msgid "Select an object in the 3D view"
+msgstr "Seleziona un oggetto nella vista 3D"
+
+msgid "Install the current shared IFC wheel to open models. See Contributing."
+msgstr "Installa la versione corrente del motore IFC condiviso per aprire i modelli. Vedi Contributing."
+
+msgid "Opening IFC"
+msgstr "Apertura IFC"
+
+msgid "Could not open the IFC model."
+msgstr "Impossibile aprire il modello IFC."
+
+msgid "Some IFC geometry was omitted because references are missing ({models})."
+msgstr "Alcune parti della geometria IFC sono state omesse perché mancano riferimenti ({models})."
+
+msgid "No IFC geometry can be displayed because geometric references are missing."
+msgstr "Impossibile visualizzare la geometria IFC perché mancano riferimenti geometrici."
+
+msgid "No supported IFC geometry to display."
+msgstr "Nessuna geometria IFC supportata da visualizzare."
+
+msgid "Model"
+msgstr "Modello"
+
+msgid "Class"
+msgstr "Classe"
+
+msgid "Storey"
+msgstr "Piano"
+
+msgid "Description"
+msgstr "Descrizione"
+
+msgid "Undo section"
+msgstr "Annulla sezione"
+
+msgid "Apply"
+msgstr "Applica"
+
+msgid "Other jobs"
+msgstr "Altri lavori"
+
+msgid "the request could not be made"
+msgstr "la richiesta non si è potuta preparare"
+
+msgid "{title} could not start: {error}"
+msgstr "{title}: il lavoro non è partito ({error})"
+
+msgid "{title} ended unexpectedly."
+msgstr "{title}: il lavoro si è interrotto in modo inatteso."
+
+msgid "{title} needed more memory than allowed ({limit}) and was stopped."
+msgstr "{title}: il lavoro chiedeva più memoria del consentito ({limit}) ed è stato fermato."
+
+msgid "{title} stopped with an error: {error}"
+msgstr "{title}: il lavoro si è fermato per un errore ({error})"

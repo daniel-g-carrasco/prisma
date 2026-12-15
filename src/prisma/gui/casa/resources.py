@@ -21,10 +21,21 @@ ICONS = {
     'sticky-note': 'note', 'table': 'table', 'trash': 'trash', 'undo-2': 'arrow-u-up-left', 'unlink': 'link-break',
     'upload': 'upload-simple', 'wand': 'magic-wand', 'x': 'x', 'zap': 'lightning',
     # the commands of Quotario's window (22/11/2026)
-    'arrow-up': 'arrow-up', 'chart': 'chart-pie-slice', 'clipboard-copy': 'copy', 'columns-2': 'columns',
+    'arrow-up': 'arrow-up', 'chart': 'chart-pie-slice', 'clipboard-copy': 'clipboard-text', 'columns-2': 'columns',
     'external-link': 'arrow-square-out', 'git-compare': 'git-diff', 'plus': 'plus', 'rotate-ccw': 'arrow-counter-clockwise',
     'rows-3': 'rows', 'sliders-horizontal': 'sliders-horizontal',
+    # the zoom of the Export phase's pages, Meridiana's names (gui/style/icons.py, 28/11/2026)
+    'zoom_in': 'magnifying-glass-plus', 'zoom_out': 'magnifying-glass-minus',
+    'report_logo': 'image', 'report_profile': 'signature',
+    'selection-all': 'selection-all', 'selection-slash': 'selection-slash',
 }
+FORMAT_LABELS = {
+    'pdf': 'PDF', 'csv': 'CSV', 'xlsx': 'XLSX', 'docx': 'DOCX', 'odt': 'ODT', 'dxf': 'DXF',
+    'ifc': 'IFC', 'xpwe': 'XPWE', 'quo': 'QUO', 'json': 'JSON', 'png': 'PNG', 'svg': 'SVG',
+    'pvsyst': 'PVsyst', 'prj': 'PRJ', 'pan': 'PAN', 'ond': 'OND',
+}
+ICONS.update({f'export_{key}': f'file-{key}' for key in FORMAT_LABELS})
+FORMAT_DRAWINGS = frozenset(f'file-{key}' for key in FORMAT_LABELS)
 DRAWINGS = frozenset(ICONS.values())
 
 
@@ -52,7 +63,8 @@ class Resources:
         drawing = ICONS.get(name, name if name in DRAWINGS else None)
         if drawing is None:
             raise FileNotFoundError(f'Icon {name!r} is not in the kit (resources.ICONS)')
-        return self.icons / 'phosphor' / (drawing + '-duotone.svg')
+        family = 'formats' if drawing in FORMAT_DRAWINGS else 'phosphor'
+        return self.icons / family / (drawing + '-duotone.svg')
 
     def translator(self, language):
         """An independent Casa gettext catalogue; English has no IT fallback."""

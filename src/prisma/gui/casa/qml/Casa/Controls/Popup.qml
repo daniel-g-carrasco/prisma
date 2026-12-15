@@ -47,7 +47,7 @@ T.Popup {
     y: centered && parent ? Math.round((parent.height - height) / 2) : above ? -height - gap : (parent ? parent.height : 0) + gap
     readonly property real shown: revealer.shown
     Reveal { id: revealer; item: root.contentItem }
-    opacity: revealer.shown
+    opacity: visible ? revealer.shown : 1
     function place() {
         // Placed whole before it shows, or Qt moves it after the first frame (Menu.qml does the same).
         const overlay = T.Overlay.overlay
@@ -104,12 +104,12 @@ T.Popup {
     // the content slides with the frame (Menu.qml puts the same Translate on its list)
     property Translate slide: Translate { y: revealer.slide }
     function slideContent() {
-        Qt.callLater(() => { if (background && background.adoptSiblings) background.adoptSiblings(background.parent) })
+        if (background && background.adoptSoon) background.adoptSoon()
     }
     onContentItemChanged: slideContent()
     Component.onCompleted: slideContent()
     background: Surface { id: popupSurface
-        Component.onCompleted: Qt.callLater(() => adoptSiblings(parent)); color: root.framed ? root.ground : "transparent"
+        Component.onCompleted: adoptSoon(); color: root.framed ? root.ground : "transparent"
         rounded: root.framed
         border.width: root.framed ? Theme.line.HAIR : 0; border.color: Theme.colors.line
         transform: Translate { y: revealer.slide }
@@ -136,5 +136,21 @@ T.Popup {
             }
         }
     }
-    T.Overlay.modal: ModalVeil { }
+    T.Overlay.modal: ModalVeil { progress: revealer.shown }
+    // Daniel 27/11/2026 (Quotario: a revision note open, the export's error window came under it and the note covered
+    // its title, while the veil darkened only the table): what is not modal never stands over a modal window. When a
+    // modal window comes after it (its veil, ModalVeil, enters Qt's overlay) it closes; what opens over a window already
+    // there stays with it. Popup.qml, Menu.qml and ToolTip.qml keep the same rule.
+    readonly property Item overlayLayer: T.Overlay.overlay
+    property int veilsAtOpen: 0
+    function closeUnderVeil() { if (root.visible && !root.modal && root.veilCount() > root.veilsAtOpen) root.close() }
+    function veilCount() { return overlayLayer ? overlayLayer.children.filter(c => c.objectName === "modalVeil").length : 0 }
+    property Connections veilCounter: Connections { target: root; function onAboutToShow() { root.veilsAtOpen = root.veilCount() } }
+    property Connections modalWatch: Connections {
+        target: root.visible && !root.modal ? root.overlayLayer : null
+        // a turn later: never while Qt is still laying the window into its overlay
+        function onChildrenChanged() { if (root.veilLater) root.veilLater.ask() }
+    }
+    // the overlay's children change also when this one leaves: the turn later is its own (Later), and goes with it
+    property Later veilLater: Later { onTriggered: root.closeUnderVeil() }
 }

@@ -28,18 +28,19 @@ Item {
     }
     readonly property int fit: Math.max(1, Math.min(figures.length, Math.floor((width + gap) / (least + gap))))
     readonly property int lines: Math.ceil(figures.length / fit)
-    readonly property int columns: Math.max(1, Math.ceil(figures.length / lines))
-    readonly property real part: Math.floor((width - (columns - 1) * gap) / columns)
+    readonly property int columns: Math.max(1, Math.ceil(figures.length / Math.max(1, lines)))
+    readonly property real part: Math.max(0, Math.floor((width - (columns - 1) * gap) / columns))
     readonly property real partHeight: {
         let tallest = 0
-        for (let i = 0; i < parts.count; i++) { const item = parts.itemAt(i); if (item) tallest = Math.max(tallest, item.need) }
+        // During incubation count already includes delegates that itemAt cannot return yet.
+        // Follow the actual children as they arrive, including later changes to their text.
+        for (const tile of children) tallest = Math.max(tallest, tile.implicitHeight)
         return tallest
     }
     objectName: "summaryFigures"
-    implicitHeight: lines * partHeight + (lines - 1) * gap
+    implicitHeight: lines ? lines * partHeight + (lines - 1) * gap : 0
     height: implicitHeight
     Repeater {
-        id: parts
         model: root.figures
         Item {
             id: slot
@@ -47,7 +48,7 @@ Item {
             required property int index
             readonly property int column: index % root.columns
             readonly property int line: Math.floor(index / root.columns)
-            readonly property real need: words.height + 2 * root.padY
+            implicitHeight: words.implicitHeight + 2 * root.padY
             objectName: "summaryFigure" + index
             x: column * (root.part + root.gap); y: line * (root.partHeight + root.gap)
             width: root.part; height: root.partHeight

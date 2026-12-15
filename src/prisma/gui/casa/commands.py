@@ -12,12 +12,15 @@ class Command(QObject):
     (`lock` and `lock-open`); without them the command keeps `icon` in both (21/11/2026, Quotario).
     `counted`: the text for a number of rows, as `lambda n: ngettext('Remove {n} item', 'Remove {n} items', n)
     .format(n=n)`, for the DataTable's menu (contextCommands: «Elimina 7 voci»); without it `text`.
+    `large`: always the large button with the icon alone in the phase's bar, in every form of the bar and at every width,
+    never in «More»: its name and keys in the tooltip and in the accessible name, the group's title under it (Daniel
+    28/11/2026, Quotario's Edit switch: «sempre visualizzato grande ... senza la sua scritta sotto»).
     A switch that is on can always be turned off: `enabled=False` holds only for turning it on (Daniel 22/11/2026,
     Quotario's Edit lit and off together without a bill); the host turns it off when its condition falls."""
     changed = Signal()
 
     def __init__(self, id, text, shortcut='', enabled=True, checked=False, callback=None, *, icon='folder-open',
-                 more=(), tip='', reason='', label='', icon_on='', icon_off='', counted=None):
+                 more=(), tip='', reason='', label='', icon_on='', icon_off='', counted=None, large=False):
         super().__init__()
         self._id, self._text, self._shortcut = id, text, shortcut
         self._label = label
@@ -27,6 +30,7 @@ class Command(QObject):
         self.icon_on, self.icon_off = icon_on, icon_off
         self.more = tuple(more)
         self.counted = counted
+        self.large = bool(large)
 
     id = Property(str, lambda self: self._id, constant=True)
     text = Property(str, lambda self: self._text, notify=changed)

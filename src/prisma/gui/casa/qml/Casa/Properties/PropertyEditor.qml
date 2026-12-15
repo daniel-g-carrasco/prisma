@@ -23,29 +23,18 @@ Item {
     implicitHeight: body.implicitHeight
     height: implicitHeight
     function send(value, epoch) { return interactive && backend.commit(spec.id, value, epoch) }
-    GridLayout {
+    // the kit's one row of a label and its field (M.FormRow): the label on the line of the field's words
+    M.FormRow {
         id: body
         width: parent.width
-        columns: root.inlineField ? 2 : 1
-        columnSpacing: Theme.space.S
-        rowSpacing: Theme.space.S
-        Item {
-            visible: root.hasLabel
-            implicitHeight: label.implicitHeight
-            Layout.preferredWidth: root.inlineField ? root.labelWidth : -1
-            Layout.maximumWidth: root.inlineField ? root.width - root.fieldMinimum - Theme.space.S : root.width
-            Layout.fillWidth: !root.inlineField
-            M.Label {
-                id: label
-                text: root.spec.label
-                width: Math.min(parent.width, root.labelHint.width || parent.width)
-                wrapMode: Text.Wrap
-                // Centre the painted letters, including descenders, rather than the font's line box.
-                y: parent.height / 2 - M.ControlMetrics.textMiddleOffset(label)
-            }
-        }
+        label: root.hasLabel ? root.spec.label : ""
+        labelWidth: root.labelWidth
+        wrapWidth: root.labelHint.width || 0
+        fieldMinimum: root.fieldMinimum
+        stacked: root.hasLabel && !root.inlineField
+        stackGap: Theme.space.S
         RowLayout {
-            Layout.fillWidth: true
+            width: parent.width
             spacing: Theme.space.S
           Loader {
             id: loader
@@ -187,22 +176,33 @@ Item {
     }
     Component {
         id: checkComponent
-        M.CheckBox {
-            objectName: (root.interactive ? "editor:" : "previous:") + root.spec.id
+        RowLayout {
             width: loader.width
-            checkState: root.spec.mixed === true ? Qt.PartiallyChecked : root.spec.value ? Qt.Checked : Qt.Unchecked
-            text: root.spec.label
-            enabled: root.spec.enabled
-            implicitHeight: Math.max(Theme.size.CONTROL, contentItem.implicitHeight + 4)
-            // in the middle of the row, as the box beside it (Daniel 17/11/2026: the box sat lower than its words)
-            contentItem: M.ReadableText { text: root.spec.label; wrapMode: Text.Wrap; leftPadding: Theme.icon.CONTROL + Theme.space.M
-                verticalAlignment: Text.AlignVCenter }
-            onClicked: root.send(checked, root.backend.epoch)
+            M.CheckBox {
+                Layout.fillWidth: true
+                objectName: (root.interactive ? "editor:" : "previous:") + root.spec.id
+                checkState: root.spec.mixed === true ? Qt.PartiallyChecked : root.spec.value ? Qt.Checked : Qt.Unchecked
+                text: root.spec.label
+                enabled: root.spec.enabled
+                implicitHeight: Math.max(Theme.size.CONTROL, contentItem.implicitHeight + 4)
+                // Align the box to the middle of its wrapped label.
+                contentItem: M.Label { text: root.spec.label; wrapMode: Text.Wrap; leftPadding: Theme.icon.CONTROL + Theme.space.M
+                    verticalAlignment: Text.AlignVCenter }
+                onClicked: root.send(checked, root.backend.epoch)
+            }
+            M.HelpMark {
+                objectName: "property-help:" + root.spec.id
+                visible: root.interactive && helpKey !== ""
+                helpKey: root.helpId
+                helpPlace: "field"
+            }
         }
     }
     Component {
         id: actionComponent
         M.Button {
+            // the label is the button's words, not a selectable text: a click on it is the button's (R683 made it a
+            // ReadableText, which took the click; the words are copied from the button's own menu)
             // ui/style.wrap_button: on more lines rather than widen the panel; the height from the lines laid out.
             implicitHeight: Math.max(Theme.size.CONTROL, word.contentHeight + 2 * Theme.space.XS)
             objectName: (root.interactive ? "action:" : "previous:") + root.spec.id
@@ -210,7 +210,7 @@ Item {
             text: root.spec.label
             enabled: root.spec.enabled
             tip: root.spec.tip
-            contentItem: M.ReadableText { id: word; text: root.spec.label; wrapMode: Text.Wrap; textStyle: "strong"; horizontalAlignment: Text.AlignHCenter }
+            contentItem: M.Label { id: word; text: root.spec.label; wrapMode: Text.Wrap; textStyle: "strong"; horizontalAlignment: Text.AlignHCenter }
             onClicked: if (root.interactive) root.backend.trigger(root.spec.id)
         }
     }

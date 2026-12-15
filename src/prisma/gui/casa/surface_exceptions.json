@@ -19,7 +19,7 @@
     "reason": "Atomic button skins, hover and focus strokes; no content tree is masked here.",
     "count": 1
   },
-  "Card.qml:background: Rectangle { radius: Theme.radius.INNER; color: close.hovered ? Theme.colors.hover : \"transparent\" }": {
+  "CardLayout.qml:background: Rectangle { radius: Theme.radius.INNER; color: close.hovered ? Theme.colors.hover : \"transparent\" }": {
     "reason": "Atomic close-button hover skin in the card heading.",
     "count": 1
   },
@@ -183,11 +183,11 @@
     "reason": "Atomic pill-button skins.",
     "count": 1
   },
-  "ProgressBar.qml:background: Rectangle { objectName: \"progressGroove\"; radius: height / 2; color: Theme.colors.line_soft }": {
+  "ProgressBar.qml:background: Rectangle { objectName: \"progressGroove\"; radius: root.seam ? 0 : height / 2; color: Theme.colors.line_soft }": {
     "reason": "Progress groove and fill capsules.",
     "count": 1
   },
-  "ProgressBar.qml:height: track.height; radius: height / 2": {
+  "ProgressBar.qml:height: track.height; radius: root.seam ? 0 : height / 2": {
     "reason": "Progress groove and fill capsules.",
     "count": 1
   },
@@ -231,7 +231,7 @@
     "reason": "R685: circular halo around the point, not a container surface.",
     "count": 1
   },
-  "List.qml:background: Rectangle { x: ControlMetrics.rowGround(root.framed); width: parent.width - 2 * x; radius: ControlMetrics.rowRadius": {
+  "List.qml:background: Rectangle { x: ControlMetrics.rowGround(root.frameThickness > 0); width: parent.width - 2 * x; radius: ControlMetrics.rowRadius": {
     "reason": "A row of a tree or a list (20/11/2026): the menu entry's rounded selection and hover skin, ControlMetrics.rowRadius.",
     "count": 1
   },
@@ -257,6 +257,14 @@
   },
   "TotalsTree.qml:anchors.fill: parent; anchors.margins: -Theme.space.XXS; radius: Theme.radius.CONTROL; color: \"transparent\"": {
     "reason": "Focus ring of the table, a stroke, as Tree's.",
+    "count": 1
+  },
+  "EdgeFades.qml:radius: root.shadeFrame ? Math.max(0, root.shadeFrame.radius - root.shadeFrame.border.width) : 0": {
+    "reason": "The shadow follows the existing frame's inner contour. The frame owns the radius and the shadow draws inside its border.",
+    "count": 1
+  },
+  "DataCell.qml:width: Theme.space.XS; height: width; radius: width / 2": {
+    "reason": "The row status dot is a circular glyph with no content or masking.",
     "count": 1
   }
 }

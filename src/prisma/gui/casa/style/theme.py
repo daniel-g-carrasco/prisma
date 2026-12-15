@@ -11,6 +11,7 @@ charts of the report, and what the system says for the look.
 from __future__ import annotations
 
 import sys
+from functools import cache
 
 from PySide6.QtCore import QObject, QProcess, Signal, Slot
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPalette
@@ -83,9 +84,27 @@ class SystemAccent(QObject):
             self.value = QGuiApplication.palette().color(QPalette.ColorRole.Highlight).name()
             self.reduced_motion = _windows_reduced_motion()
         elif sys.platform.startswith("linux") and QGuiApplication.platformName() != 'offscreen':
+            # a gdbus still running when the program ends is stopped first: destroyed with it, Qt said «QProcess:
+            # Destroyed while process ("gdbus") is still running» (a short process, a test's picture maker, the CI)
+            import atexit
+            import weakref
+            mine = weakref.ref(self)
+            atexit.register(lambda: mine() is not None and mine().stop())
+            app.aboutToQuit.connect(self.stop)
             self._listen()
             self.read()
             self.read("reduced-motion")
+
+    def stop(self) -> None:
+        """The readings still running, ended and waited for."""
+        from shiboken6 import isValid
+        if not isValid(self):
+            return
+        for process in list(self._processes.values()):
+            if isValid(process) and process.state() != QProcess.ProcessState.NotRunning:
+                process.kill()
+                process.waitForFinished(1000)
+        self._processes.clear()
 
     @classmethod
     def of(cls, app) -> SystemAccent:
@@ -158,15 +177,24 @@ def _font_families(choice, resources):
     for names in (entry['files'], entry['tight']):
         family = ''
         for name in names:
-            path = resources.fonts / entry['dir'] / name
-            if not path.is_file():
-                raise FileNotFoundError(path)
-            # Some Windows font backends cannot open a non-ANSI path.
-            # Read with Python's Unicode filesystem API, then give Qt bytes.
-            fid = QFontDatabase.addApplicationFontFromData(path.read_bytes())
-            loaded = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
-            if not loaded:
-                raise RuntimeError(f'Cannot load font: {path}')
-            family = family or loaded[0]
+            loaded = _load_font(resources.fonts / entry['dir'] / name)
+            family = family or loaded
         families.append(family)
     return tuple(families)
+
+
+@cache
+def mono_font_family(fonts):
+    return _load_font(fonts / FONTS['plex']['dir'] / 'IBMPlexMono-Regular.ttf')
+
+
+def _load_font(path):
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    # Some Windows font backends cannot open a non-ANSI path.
+    # Read with Python's Unicode filesystem API, then give Qt bytes.
+    fid = QFontDatabase.addApplicationFontFromData(path.read_bytes())
+    loaded = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+    if not loaded:
+        raise RuntimeError(f'Cannot load font: {path}')
+    return loaded[0]

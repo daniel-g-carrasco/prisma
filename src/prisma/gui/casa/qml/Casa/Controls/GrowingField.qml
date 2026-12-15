@@ -46,6 +46,9 @@ FocusScope {
     activeFocusOnTab: true
     function insertLineBreak() { area.remove(area.selectionStart, area.selectionEnd); area.insert(area.cursorPosition, "\n") }
     FontMetrics { id: metrics; font: area.font }
+    // a turn later, each the field's own: the cursor followed once the new text is laid, and textEdited said
+    Later { id: followLater; onTriggered: view.follow() }
+    Later { id: editedLater; onTriggered: root.textEdited() }
     Rectangle {
         anchors.fill: parent
         color: Theme.colors.field; radius: Theme.radius.CONTROL
@@ -107,7 +110,7 @@ FocusScope {
             renderType: TextEdit.NativeRendering
             background: null
             onCursorRectangleChanged: view.follow()
-            onTextChanged: Qt.callLater(view.follow)
+            onTextChanged: followLater.ask()
             Label { x: area.leftPadding; y: area.topPadding; width: area.availableWidth
                 text: area.placeholderText; color: area.placeholderTextColor; visible: !area.length && !area.preeditText
                 elide: Text.ElideRight }
@@ -122,7 +125,7 @@ FocusScope {
             }
             // what the keyboard and the clipboard change, not what is set from outside (M.TextField's textEdited); told a
             // turn later, out of the change itself, so that a binding of `text` written back from it makes no loop
-            Connections { target: area; enabled: area.activeFocus; function onTextChanged() { Qt.callLater(root.textEdited) } }
+            Connections { target: area; enabled: area.activeFocus; function onTextChanged() { editedLater.ask() } }
         }
         // the common bar, which brings the common soft ends (EdgeFades, R624)
         T.ScrollBar.vertical: ScrollBar { id: bar; visible: root.scrolls && size < 1 }

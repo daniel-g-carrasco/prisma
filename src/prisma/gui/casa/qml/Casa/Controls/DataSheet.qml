@@ -69,6 +69,7 @@ ScrollPage {
     }
     objectName: "dataSheet"
     leftMargin: 0; air: topMargin; airInside: true; spacing: 0
+    balanceLane: embedded
     Row {
         objectName: "dataSheetBody"
         x: root.sheetX

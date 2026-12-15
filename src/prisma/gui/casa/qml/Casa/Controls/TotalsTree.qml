@@ -227,6 +227,8 @@ FocusScope {
                 visible: line.modelData.opens
                 Chevron { anchors.centerIn: parent; open: line.modelData.open; active: hover.hovered }
                 TapHandler { onTapped: { root.forceActiveFocus(Qt.MouseFocusReason); root.currentIndex = line.index; root.toggle(line.index) } }
+                // the hand where a click opens or closes (Daniel 27/11/2026, as the tables' arrow)
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Label {
                 id: name

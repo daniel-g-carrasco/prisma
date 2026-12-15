@@ -89,10 +89,8 @@ M.ScrollPage {
                     width: parent.width; height: Theme.size.NAV; flat: true
                     text: modelData.name; tip: modelData.path
                     enabled: root.backend.canOpen
-                    contentItem: Row {
-                        spacing: Theme.space.L
-                        M.CopyLabel { text: modelData.name; textStyle: "body" }
-                        M.CopyLabel { copyText: modelData.path; text: modelData.folder; textStyle: "secondary" }
+                    contentItem: M.ListRowContent {
+                        title: modelData.name; detail: modelData.folder; detailCopyText: modelData.path
                     }
                     onClicked: root.backend.openChosen(modelData.path)
                 }

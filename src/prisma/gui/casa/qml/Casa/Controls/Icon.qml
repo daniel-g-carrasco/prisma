@@ -21,7 +21,11 @@ Item {
         ? "light" : "regular"
     implicitWidth: Theme.icon.CONTROL
     implicitHeight: implicitWidth
-    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    // Wayland can give the window a fractional DPR independently of the screen.
+    readonly property real dpr: Window.window && Window.window.devicePixelRatio > 0
+        ? Window.window.devicePixelRatio : 1
+    readonly property int pixelWidth: Math.round(width * dpr)
+    readonly property int pixelHeight: Math.round(height * dpr)
     readonly property point scene: {
         // Position changes include scrolling. Ancestor sizes/visibility are not
         // dependencies here: layouts can derive them from their child icons.
@@ -29,19 +33,17 @@ Item {
         return mapToItem(null, 0, 0)
     }
     Image {
-        // sourceSize is an integer logical QSize. Match its rounded device size,
-        // then place that raster on device pixels, even in fractional layouts.
-        width: Math.round(Math.round(root.width) * root.dpr) / root.dpr
-        height: Math.round(Math.round(root.height) * root.dpr) / root.dpr
+        // Use the physical size in the URL to avoid rounding a logical QSize first.
+        width: root.pixelWidth / root.dpr
+        height: root.pixelHeight / root.dpr
         x: ControlMetrics.pixelSnap(root.scene.x, (root.width - width) / 2, root.dpr)
         y: ControlMetrics.pixelSnap(root.scene.y, (root.height - height) / 2, root.dpr)
-        source: root.name ? "image://casa/" + root.name + "/" + encodeURIComponent(root.color.toString())
+        source: root.name && root.pixelWidth > 0 && root.pixelHeight > 0
+                ? "image://casa/" + root.name + "/" + encodeURIComponent(root.color.toString())
                 + "/" + (root.dark ? "dark" : "light") + "/" + (root.inactive || (root.dimDisabled && !root.enabled) ? "off" : "on")
-                + "/" + root.variant + "/" + encodeURIComponent(root.duo.toString()) + "/" + root.weight : ""
-        // Image applies the window DPR before asking the provider for pixels.
-        sourceSize: Qt.size(Math.round(root.width), Math.round(root.height))
+                + "/" + root.variant + "/" + encodeURIComponent(root.duo.toString()) + "/" + root.weight
+                + "/" + root.pixelWidth + "x" + root.pixelHeight : ""
         smooth: false
-        fillMode: Image.PreserveAspectFit
     }
     Accessible.ignored: true
 }

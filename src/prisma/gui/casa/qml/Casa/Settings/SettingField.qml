@@ -18,24 +18,29 @@ Column {
     property bool shown: true
     objectName: shown ? "settingsRow_" + field.key : ""
     spacing: Theme.space.XS
-    GridLayout {
+    // the kit's one row of a label and its field (M.FormRow); an indented check keeps the labels' column, empty
+    M.FormRow {
         width: root.width
-        columns: root.width < 520 || (root.field.kind === "bool" && !root.indentedCheck) ? 1 : 2
-        columnSpacing: Theme.space.S
-        rowSpacing: Theme.space.XS
-        M.ReadableText {
-            Layout.preferredWidth: parent.columns === 1 ? root.width : root.labelWidth
-            Layout.fillWidth: parent.columns === 1
-            text: root.indentedCheck ? "" : root.field.label
-            visible: root.field.kind !== "bool" || root.indentedCheck
-            wrapMode: Text.WordWrap
-        }
-        Loader {
-            Layout.fillWidth: true
-            sourceComponent: root.field.kind === "bool" ? switchControl :
-                             root.field.kind === "choice" ? choiceControl :
-                             root.field.kind === "number" ? numberControl : textControl
-            enabled: root.field.enabled
+        label: root.indentedCheck ? "" : root.field.label
+        labelShown: root.field.kind !== "bool" || root.indentedCheck
+        labelWidth: root.labelWidth
+        stacked: labelShown && root.width < 520
+        labelTabStop: true
+        RowLayout {
+            width: parent.width
+            Loader {
+                Layout.fillWidth: true
+                sourceComponent: root.field.kind === "bool" ? switchControl :
+                                 root.field.kind === "choice" ? choiceControl :
+                                 root.field.kind === "number" ? numberControl : textControl
+                enabled: root.field.enabled
+            }
+            M.HelpMark {
+                objectName: "setting-help:" + root.field.key
+                visible: helpKey !== ""
+                helpKey: root.field.helpId || ""
+                helpPlace: "field"
+            }
         }
     }
     M.Button {

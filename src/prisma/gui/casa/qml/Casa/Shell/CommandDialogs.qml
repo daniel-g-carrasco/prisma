@@ -24,10 +24,12 @@ Item {
         // R607: one command stops the comparison under way, the window's own: «Cancel» while it runs (it stops and
         // closes), «Close» after; a report's draft is sent from the window's row of buttons, not from a row in the body
         rejectText: kind==="compare" && shellTasks.busy ? root.words.cancel : root.words.close
-        actions: kind==="compare" ? [{text: root.words.copy, enabled: !shellTasks.busy}]
+        actions: kind==="message" ? shellTasks.messageActions
+            : kind==="compare" ? [{text: root.words.copy, enabled: !shellTasks.busy}]
             : kind==="feedback" ? [{text: root.words.copyDraft},
                                    {text: root.words.openDraft, enabled: shellTasks.canShare && summary.text.trim().length>0 && description.text.trim().length>0}] : []
-        onActionTriggered: index => kind==="compare" ? shellTasks.copyComparison()
+        onActionTriggered: index => kind==="message" ? shellTasks.runAction(index)
+            : kind==="compare" ? shellTasks.copyComparison()
             : shellTasks.shareDraft(summary.text,description.text,environment.checked,index===1)
         onClosed: controller.dialogController.dismiss()
         bodyScrolls: kind !== "shortcuts"

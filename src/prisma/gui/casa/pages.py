@@ -7,7 +7,8 @@ from dataclasses import dataclass
 class Page:
     """`enabled` False: a tab that does not open, with `reason` in its tooltip (a page not available yet).
     `numbered` False: a tab without the disc of its number (a view, not a phase); the phases keep counting 1, 2, 3.
-    `framed` False: the page supplies its own cards within the workspace."""
+    `framed` False: the page supplies its own cards within the workspace.
+    `preload` True: its body can be prepared while hidden, after the window becomes idle."""
     id: str
     title: str
     source: object
@@ -15,6 +16,8 @@ class Page:
     reason: str = ''
     numbered: bool = True
     framed: bool = True
+    preload: bool = False
+    flush: bool = False
 
 
 def indexed(items):

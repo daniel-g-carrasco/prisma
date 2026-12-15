@@ -1,11 +1,42 @@
 [lint]
-# Keep source and test scripts portable across checkouts on Windows and Linux.
+# The samples and the apps are made and committed on Windows, where git
+# records no executable bit: on Linux every script with a shebang would be
+# "not executable" (Ruff checks it on Linux only, not on Windows or WSL).
 ignore = ["EXE001"]
 
 [lint.per-file-ignores]
-# These files are canonical copies from the shared modules.
+# This common module must remain byte-for-byte identical to its source.
+"tests/_paths.py" = ["UP037"]
+# The isolation bootstrap must execute before importing Qt.
+"tests/_setup.py" = ["I001"]
+"tests/casa/test_core.py" = ["I001"]
+# Exact legacy findings in the newly adopted common sources. They stay
+# identical to comune; app code and all other rules remain checked.
+"src/*/app/errorlog.py" = ["SIM115"]
 "src/*/app/paths.py" = ["UP037"]
+"src/*/app/settings.py" = ["UP037", "TRY004"]
+# ValueError is their contract for a malformed answer or payload (comune/tests/test_mcp_review.py)
+"src/*/app/mcp_link.py" = ["TRY004"]
+"src/*/app/mcp_review.py" = ["TRY004"]
+# The marker is for the apps that enable the security rules.
+"src/*/app/workers/wire.py" = ["RUF100"]
+# The WinRT callback captures exceptions before they can cross into Windows.
+"src/*/app/wintoast.py" = ["BLE001", "S110"]
+"tests/_ceilings.py" = ["ISC004"]
 "tests/test_atomic.py" = ["SIM117"]
+"tests/test_errorlog.py" = ["FURB167", "SIM115"]
+"tests/test_minisign.py" = ["RUF012", "ISC004"]
+"tests/test_mcp_launch.py" = ["PLW1510"]
 "tests/test_tool_compile_po.py" = ["PLW1510"]
+"tests/test_tool_flatpak_repo_files.py" = ["PLW1510"]
+"tests/test_tool_make_ico.py" = ["PLW1510"]
+"tests/test_tool_make_icons.py" = ["PLW1510"]
+"tests/test_tool_release_notes.py" = ["PLW1510"]
+"tests/test_tool_run_tests.py" = ["PLW1510", "RUF015"]
+"tests/test_updates.py" = ["SIM117", "PLW1510"]
 "tests/test_userfolders.py" = ["PLW1510"]
-"tools/compile_po.py" = ["SIM905", "UP033"]
+"tests/test_work_eta.py" = ["PIE808", "RUF007"]
+"tools/compile_po.py" = ["UP033"]
+"tools/make_icons.py" = ["RUF100"]
+"tools/release_notes.py" = ["FURB167"]
+"tools/run_tests.py" = ["RUF012", "PLW1510"]

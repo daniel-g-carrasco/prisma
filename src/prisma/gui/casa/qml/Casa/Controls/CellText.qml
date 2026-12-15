@@ -7,6 +7,7 @@ import Casa.Theme
 // cancels, Tab commits and goes to the next editable cell; the host may refuse the value and say why (`reason`).
 Flickable {
     id: editor
+    Component.onCompleted: ControlMetrics.watchTouchpad(this)
     property alias text: field.text
     property alias font: field.font
     property alias selectedText: field.selectedText

@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Controls.Basic as C
-import QtQuick.Dialogs
 import Casa.Theme
 import Casa.Controls as M
 import Casa.Settings
+import Casa.Dialogs as D
 
 Rectangle {
     id: root
@@ -65,7 +65,9 @@ Rectangle {
     function showSection(key) { backend.selectSection(key) }
     function enter() {
         applyStill()
-        entrance.restart(); forceActiveFocus()
+        if (root.Window.window && root.Window.window.visible) entrance.restart()
+        else compileLater.ask()
+        forceActiveFocus()
     }
     Component.onCompleted: applyStill()
     Keys.onEscapePressed: root.closed()
@@ -79,15 +81,11 @@ Rectangle {
             else root.applySection()
         }
         function onClosed() { root.closed() }
+        // `start`, a path: the folder to begin in; for a save the file proposed, in the folder to begin in
         function onFileDialogRequested(kind, title, start, filters) {
-            if (kind === "folder") { folderPicker.currentFolder = "file:///" + start.replace(/\\/g, "/"); folderPicker.open(); return }
-            nativePicker.active = true
-            nativePicker.item.operation = kind
-            nativePicker.item.title = title
-            nativePicker.item.nameFilters = filters
-            nativePicker.item.fileMode = kind === "save" ? FileDialog.SaveFile : FileDialog.OpenFile
-            nativePicker.item.selectedFile = "file:///" + start.replace(/\\/g, "/")
-            nativePicker.item.open()
+            const place = picker.fileUrl(start)
+            picker.ask({purpose: kind, kind: kind, title: title, filters: filters,
+                        folder: kind === "save" ? "" : place, name: kind === "save" ? place : ""})
         }
     }
     ParallelAnimation {
@@ -99,9 +97,10 @@ Rectangle {
             root.ahead = true
             // New and Clients and jobs are not made ahead (see the page «dialogs» below), but their file is read and
             // compiled now, on Qt's loading thread: the first visit only makes the page (it compiled it too)
-            Qt.callLater(root.compileDialogs)        // a turn of its own, not with the pages started above
+            compileLater.ask()        // a turn of its own, not with the pages started above
         }
     }
+    M.Later { id: compileLater; onTriggered: root.compileDialogs() }
     Rectangle {
         id: navigation
         objectName: "fileNavigation"
@@ -127,6 +126,7 @@ Rectangle {
                     Repeater {
                         model: navColumn.modelData
                         delegate: M.Button {
+                            id: navEntry
                             required property string modelData
                             property bool separator: modelData.startsWith("rule")
                             property bool spacer: modelData === "stretch"
@@ -137,7 +137,7 @@ Rectangle {
                             enabled: !separator && !spacer
                             flat: true
                             text: root.backend.words[modelData] || modelData
-                            iconName: ({back:"arrow-left", settingsBack:"arrow-left", new:"file-plus", open:"folder-open", save:"save", registry:"library", export:"upload", catalogues:"library", preferences:"settings", help:"circle-question-mark", quit:"log-out", appearance:"eye", navigation:"select", keyboard:"keyboard", assistant:"wand", report:"file-text", maps:"map", performance:"zap", privacy:"info"})[modelData] || ""
+                            iconName: ({back:"arrow-left", settingsBack:"arrow-left", new:"file-plus", open:"folder-open", save:"save", registry:"library", export:"upload", catalogues:"library", preferences:"settings", help:"circle-question-mark", quit:"log-out", appearance:"eye", navigation:"select", keyboard:"keyboard", assistant:"wand", report:"file-text", maps:"map", performance:"zap", privacy:"lock"})[modelData] || ""
                             active: navColumn.settings ? root.displayedSection === "preferences:" + modelData : root.displayedSection === modelData
                             background: Rectangle {
                                 visible: !parent.separator && !parent.spacer
@@ -146,12 +146,12 @@ Rectangle {
                                 border.width: Theme.focusRing(parent) ? Theme.line.FOCUS : 0
                                 border.color: Theme.colors.focus
                             }
-                            contentItem: Item {
-                                visible: !parent.separator && !parent.spacer
-                                implicitHeight: Theme.icon.LIST
-                                M.Icon { id: navIcon; name: parent.parent.iconName; width: Theme.icon.LIST; height: width; anchors.verticalCenter: parent.verticalCenter }
-                                M.CopyLabel { anchors.left: navIcon.right; anchors.leftMargin: Theme.space.M + Theme.space.XXS; anchors.verticalCenter: parent.verticalCenter; text: parent.parent.text }
-                                M.CopyLabel { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: parent.parent.keyHint; textStyle: "secondary" }
+                            textCut: contentItem.truncated
+                            tip: textCut ? [text, keyHint].filter(Boolean).join("  ") : ""
+                            contentItem: M.ListRowContent {
+                                visible: !navEntry.separator && !navEntry.spacer
+                                title: navEntry.text; detail: navEntry.keyHint; iconName: navEntry.iconName
+                                trailingDetail: true
                             }
                             Rectangle {
                                 visible: parent.separator
@@ -286,15 +286,9 @@ Rectangle {
         text: root.backend.error || root.backend.status; textStyle: "secondary"; wrapMode: Text.WordWrap
         visible: text !== ""
     }
-    FolderDialog { id: folderPicker; onAccepted: root.backend.fileChosen("folder", selectedFolder.toString()); onRejected: root.backend.cancelFileDialog() }
-    Loader {
-        id: nativePicker; active: false
-        sourceComponent: Component {
-            FileDialog {
-                property string operation: "open"
-                onAccepted: root.backend.fileChosen(operation, selectedFile.toString())
-                onRejected: root.backend.cancelFileDialog()
-            }
-        }
+    D.SystemFileDialog {
+        id: picker
+        onAccepted: (kind, chosen) => root.backend.fileChosen(kind, chosen.toString())
+        onRejected: root.backend.cancelFileDialog()
     }
 }

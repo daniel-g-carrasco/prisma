@@ -65,8 +65,9 @@ Item {
     Component.onDestruction: { disposing = true; measurePending = false }
     function measure() {
         if (disposing) return
-        measurePending = true; Qt.callLater(root.flushMeasure)
+        measurePending = true; measureLater.ask()
     }
+    Later { id: measureLater; onTriggered: root.flushMeasure() }
     function flushMeasure() { if (measurePending) { measurePending = false; measureNow() } }
     Connections {
         target: root.Window.window

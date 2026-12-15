@@ -2,7 +2,7 @@
 """Window-scoped composition root, independent of any document domain."""
 from copy import deepcopy
 
-from PySide6.QtCore import Property, QObject, QRect, Signal, Slot
+from PySide6.QtCore import Property, QObject, QRect, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from .alt import AltTap
@@ -11,7 +11,7 @@ from .files import FilesController
 from .pages import indexed
 from .parts import Parts
 from .scaffold import Scaffold
-from .settings import SettingsController
+from .settings import Section, SettingsController
 from .window_frame import FrameTheme, WindowFrame
 
 
@@ -19,11 +19,14 @@ class ShellController(QObject):
     changed = Signal()
     closed = Signal()
     closeAsked = Signal()
+    preloadInteraction = Signal(bool)
 
     def __init__(self, pages=(), commands=(), services=None, initial_state=None,
                  *, factories=(), sections=(), decoration_mode='native', parent=None):
         super().__init__(parent)
         self._pages, self._commands = indexed(pages), indexed(commands)
+        self._page_incubation = None
+        self._preload_enabled = any(page.preload and page.enabled for page in self._pages.values())
         for command in self._commands.values():
             if command.parent() is not None:
                 raise ValueError('Commands must belong to one window')
@@ -37,6 +40,7 @@ class ShellController(QObject):
         self._hidden = set()
         self._view, self._closed, self._closing_save = 'pages', False, False
         self.window, self._initial = None, deepcopy(initial_state or {})
+        self._shown_states = Qt.WindowState.WindowNoState   # maximized or full screen before a minimizing
         services = services or {}
         self._panels = {}
         self._panel_layouts = {}
@@ -48,7 +52,11 @@ class ShellController(QObject):
             self._panel_layouts[key] = {'zone': panel.get('zone', 'right'), 'geometry': [20, 20, 300, 300]}
         self.files = FilesController(services.get('files'), recent=services.get('recent', ()),
                                      sections=services.get('file_sections', ()), recovery=services.get('recovery'), parent=self)
-        self.settings = SettingsController(services.get('load', dict), services.get('save', lambda v: None), sections, self)
+        policy = services.get('memory_policy')
+        if policy is not None:
+            sections = [*sections, Section('performance', services.get('translate', str)('Performance'))]
+        self.settings = SettingsController(services.get('load', dict), services.get('save', lambda v: None),
+                                           sections, self, memory_policy=policy)
         self._preferences_changed = services.get('preferences_changed')
         if self._preferences_changed:
             self.settings.changed.connect(self._apply_preferences)
@@ -59,9 +67,13 @@ class ShellController(QObject):
         self.files.finished.connect(self._file_finished)
         self.dialogs.register('close', lambda: {'title': 'Save changes?'})
         self._scaffold = Scaffold(self, services)
+        self._assistant_review = self._assistant = None
+        self._message = {}
 
     pages = Property('QVariantList', lambda self: [{'id': p.id, 'title': p.title, 'source': p.source, 'enabled': p.enabled,
-                                                    'reason': p.reason, 'numbered': p.numbered, 'framed': p.framed} for p in self._pages.values()], constant=True)
+                                                    'reason': p.reason, 'numbered': p.numbered, 'framed': p.framed, 'flush': p.flush,
+                                                    'preload': p.preload} for p in self._pages.values()], constant=True)
+    preloadEnabled = Property(bool, lambda self: self._preload_enabled, constant=True)
     commands = Property('QVariantList', lambda self: list(self._commands.values()), constant=True)
     currentPage = Property(str, lambda self: self._current, notify=changed)
     activeView = Property(str, lambda self: self._view, notify=changed)
@@ -73,6 +85,72 @@ class ShellController(QObject):
     partProperties = Property('QVariantMap', lambda self: dict(self.parts.properties), constant=True)
     panels = Property('QVariantList', lambda self: [dict(p, **self._panel_layouts[key]) for key, p in self._panels.items()], notify=changed)
     scaffold = Property(QObject, lambda self: self._scaffold, constant=True)
+    assistantChanged = Signal()
+    # the assistant's request the DialogLayer shows (mcp_review.WindowReview), given by the link (mcp_link.py)
+    assistantReview = Property(QObject, lambda self: self._assistant_review, notify=changed)
+    # the sign of a trusted session in the status bar (review B3)
+    assistantTrusted = Property(bool, lambda self: bool(self._assistant and self._assistant.trusted),
+                                notify=assistantChanged)
+    assistantTip = Property(str, lambda self: self._assistant.command.tip if self._assistant else '',
+                            notify=assistantChanged)
+
+    def use_review(self, review):
+        self._assistant_review = review
+        self.changed.emit()
+
+    def use_assistant(self, link):
+        """The window's assistant link: its request in the DialogLayer, its trust in the status bar."""
+        self._assistant = link
+        link.changed.connect(self.assistantChanged)
+        self.use_review(link.review)
+
+    @Slot()
+    def endAssistantTrust(self):
+        if self._assistant is not None:
+            self._assistant.end_trust()
+
+    def tell(self, title, text, actions=()):
+        """A sentence in a window of its own, with the actions it offers besides Close: [{'text', 'run'}], one closes
+        the window and runs (Quotario's tell, 27/11/2026). The window is the dialog `message`: registered here at the
+        first use, unless the host registered its own (then the host shows its messages and does not call tell)."""
+        if self._closed:
+            return
+        if not self.dialogs.registered('message'):
+            self.dialogs.register('message', lambda: dict(self._message))
+        self._message = {'title': title, 'message': text, 'actions': list(actions)}
+        self.dialogs.open('message')
+
+    @Slot(result=bool)
+    def preparePreload(self):
+        from PySide6.QtQml import QQmlEngine
+
+        return not self._closed and isinstance(self.parent(), QQmlEngine)
+
+    @Slot(result=bool)
+    @Slot(bool, result=bool)
+    def resumePreload(self, priority=False):
+        if not self.preparePreload():
+            return False
+        engine = self.parent()
+        if self._page_incubation is None and engine.incubationController() is None:
+            self._page_incubation = _PageIncubation(engine, self)
+        if self._page_incubation is not None:
+            self._page_incubation.resume(priority)
+        return True
+
+    @Slot(result=bool)
+    def pausePreload(self):
+        # Only Casa's controller can park the engine queue. A shared
+        # controller must keep serving the host's other incubators.
+        return self._page_incubation is not None and self._page_incubation.pause()
+
+    @Property(int)
+    def preload_steps(self):
+        return self._page_incubation.steps if self._page_incubation else 0
+
+    @property
+    def longest_preload_step_ms(self):
+        return self._page_incubation.longest_step_ns / 1_000_000 if self._page_incubation else 0
 
     @Slot(str, str, 'QVariantList')
     def set_panel_layout(self, key, zone, geometry):
@@ -123,6 +201,12 @@ class ShellController(QObject):
             self._view = key
             self.changed.emit()
 
+    def show_settings(self, section):
+        """The settings open on a section of the app (`sections`), as Meridiana's «Profile» opens its «Report»."""
+        self.show_view('settings')
+        if not self._closed and self._scaffold is not None:
+            self._scaffold.filePage.selectSection('preferences:' + section)
+
     @Slot(str, result=bool)
     def trigger(self, command_id):
         command = self._commands.get(command_id)
@@ -134,8 +218,12 @@ class ShellController(QObject):
                 raise ValueError('Shell already bound to another window')
             return
         self.window = window
+        self._remember_window_state()
+        window.windowStateChanged.connect(self._remember_window_state)
         from PySide6.QtCore import Q_ARG, QMetaObject
         self._alt_tap = AltTap(window, self)
+        if self._preload_enabled:
+            self._alt_tap.interaction.connect(self.preloadInteraction)
         self._alt_tap.tapped.connect(lambda: QMetaObject.invokeMethod(window, 'altTapped'))
         window.setProperty('altFilter', True)        # the tap is the filter's alone (Workbench.altReleased)
         self._alt_tap.held.connect(lambda down: QMetaObject.invokeMethod(window, 'setAltHeld', Q_ARG('QVariant', down)))
@@ -191,17 +279,40 @@ class ShellController(QObject):
                 if isinstance(value, dict):
                     self.set_panel_layout(key, value.get('zone'), value.get('geometry'))
 
+    def _remember_window_state(self, _state=None):
+        states = self.window.windowStates() if self.window is not None else Qt.WindowState.WindowNoState
+        if not states & Qt.WindowState.WindowMinimized:
+            self._shown_states = states & (Qt.WindowState.WindowMaximized | Qt.WindowState.WindowFullScreen)
+
+    @Slot()
+    def bring_forward(self):
+        """The window in front, as it was before it was minimized (normal, maximized or full screen).
+
+        A minimized window closed from the taskbar with changes asks there (27/11/2026, Daniel: the closing was
+        stopped and nothing came). Windows keeps the maximized bit while minimized; offscreen and X11 drop it."""
+        window = self.window
+        if window is None or self._closed:
+            return
+        states = window.windowStates()
+        if states & Qt.WindowState.WindowMinimized:
+            window.setWindowStates((states & ~Qt.WindowState.WindowMinimized) | self._shown_states)
+        window.raise_()
+        window.requestActivate()
+
     @Slot(result=bool)
     def request_close(self):
         if self._closed:
             return True
         if self.files.busy:
+            self.bring_forward()        # «Save as» or a saving is there: shown, nothing more asked
             return False
         if self.files.dirty:
-            self.dialogs.open('close')
-            self.closeAsked.emit()
+            self.bring_forward()
+            if self.dialogs.current != 'close':     # a second close while the question is open asks nothing more
+                self.dialogs.open('close')
+                self.closeAsked.emit()
             return False
-        self.close()
+        self.close()                    # without changes at once, also minimized: the window does not come back
         return True
 
     @Slot(str, str, result=bool)
@@ -225,12 +336,17 @@ class ShellController(QObject):
         pending, self._closing_save = self._closing_save, False
         if pending and status == 'success' and not self.files.dirty:
             self.close()
+        elif pending and self.dialogs.current == 'close':
+            # the saving of the closing cancelled (also in «Save as») or failed: the document stays open with its
+            # changes, and the next closing asks again
+            self.dialogs.dismiss()
 
     @Slot()
     def close(self):
         if self._closed:
             return
         self._closed = True
+        self.pausePreload()
         if self.window is not None and getattr(self, '_alt_tap', None) is not None:
             # A window being destroyed still sends focus events: its Alt filter must not answer them any more
             self.window.removeEventFilter(self._alt_tap)
@@ -247,3 +363,49 @@ class ShellController(QObject):
             self.dialogs.dismiss()
             self.changed.emit()
             self.closed.emit()
+
+
+class _PageIncubation:
+    """Give hidden page construction short turns on the GUI thread."""
+
+    def __init__(self, engine, parent):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtQml import QQmlIncubationController
+
+        self.engine = engine
+        self.controller = QQmlIncubationController()
+        self.timer = QTimer(parent, interval=4, timerType=Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self._step)
+        self.steps = self.longest_step_ns = 0
+
+    def resume(self, priority):
+        current = self.engine.incubationController()
+        if current is None:
+            self.engine.setIncubationController(self.controller)
+        elif current is not self.controller:
+            self.timer.stop()
+            return
+        # Only the nominated first page gets a larger slice while the window
+        # is idle. Dispatch pending input between slices, even on a fast timer.
+        self.slice_ms = 8 if priority else 1
+        self.timer.setInterval(1 if priority else 4)
+        if not self.timer.isActive():
+            self.timer.start()
+
+    def pause(self):
+        self.timer.stop()
+        # A detached controller leaves the queue in the engine, ready to resume.
+        # Foreground loaders started by the gesture can use their normal path.
+        current = self.engine.incubationController()
+        if current is self.controller:
+            self.engine.setIncubationController(None)
+        return current is None or current is self.controller
+
+    def _step(self):
+        from time import perf_counter_ns
+
+        if self.controller.incubatingObjectCount():
+            started = perf_counter_ns()
+            self.controller.incubateFor(self.slice_ms)
+            self.longest_step_ns = max(self.longest_step_ns, perf_counter_ns() - started)
+            self.steps += 1

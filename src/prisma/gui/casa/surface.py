@@ -5,7 +5,7 @@ from functools import partial
 from PySide6.QtCore import Property, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 from PySide6.QtQuick import QQuickItem, QQuickPaintedItem
-from shiboken6 import isValid
+from shiboken6 import invalidate, isValid
 
 
 def release_when_destroyed(obj):
@@ -21,6 +21,90 @@ def release_when_destroyed(obj):
 
 def _release(attributes, *_args):
     QTimer.singleShot(0, attributes.clear)
+
+
+def release_meta_object(meta):
+    """Let go of the Python object of a meta-object QML made, once read. Such a meta-object (class name with "_QML":
+    one element's, or one component's) is freed by Qt with its element or its component, while PySide keeps its
+    Python object registered at its address: that object then answers for whatever Qt builds there next ('QMetaObject'
+    object has no attribute 'objectName', 'metaObject', 'isVisible': the workflow's runner, 27-28/11/2026). A
+    class's own meta-object (QQuickItem.staticMetaObject) lives as long as the process and its Python object is the
+    one every caller shares: invalidated, it would be dead for all of them, so it is left alone.
+    tests/casa/test_meta_objects.py"""
+    if '_QML' in meta.className():
+        invalidate(meta)
+
+
+def read_meta_object(obj, read):
+    """What read(meta) answers of obj's meta-object, with no Python object of a meta-object QML made left behind. The
+    one way the kit asks an object for its meta-object: tests/casa/test_meta_objects.py forbids obj.metaObject()
+    anywhere else in the kit and in its tests."""
+    meta = obj.metaObject()
+    try:
+        return read(meta)
+    finally:
+        release_meta_object(meta)
+
+
+def class_names(obj):
+    """obj's class names, its own first, then those it inherits from, read as read_meta_object() reads."""
+    names = []
+    meta = obj.metaObject()
+    while meta is not None:
+        names.append(meta.className())
+        inherited = meta.superClass()
+        release_meta_object(meta)
+        meta = inherited
+    return names
+
+
+def class_name(obj):
+    """obj's own class name, read as read_meta_object() reads."""
+    return read_meta_object(obj, lambda meta: meta.className())
+
+
+_NOTIFY_NAMES = {}
+
+
+def _notify_signals(meta):
+    """The names of the signals that tell a change of one of meta's properties, each once. Read once per class (its
+    name and counts): a page or a table brings hundreds of elements of a few classes, and reading every property's
+    signal again for each was a third of what the compositor spent watching them (Quotario, 04/12/2026)."""
+    key = (meta.className(), meta.propertyCount(), meta.methodCount())
+    names = _NOTIFY_NAMES.get(key)
+    if names is None:
+        found = []
+        for index in range(meta.propertyCount()):
+            prop = meta.property(index)
+            if prop.hasNotifySignal():
+                name = bytes(prop.notifySignal().name()).decode()
+                if name not in found:
+                    found.append(name)
+        if len(_NOTIFY_NAMES) > 4096:
+            _NOTIFY_NAMES.clear()
+        names = _NOTIFY_NAMES[key] = tuple(found)
+    return names
+
+
+def parent_item(item):
+    """item's parent item, without item.parentItem(): the parent would become a child of item for PySide, and be
+    declared dead with it (see window_of). Read as the property QML reads."""
+    return item.property('parent')
+
+
+def window_of(item):
+    """The window that shows item, or None, without item.window(): PySide takes what a function returns as a pointer
+    for a child of the object asked, so the window would become a child of the item, and when QML destroys the item
+    every Python reference to the window's own children, the root item first, is declared dead while they live
+    (tests/casa/test_surface_window.py). The windows are asked to the application instead."""
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQuick import QQuickWindow
+    for window in QGuiApplication.topLevelWindows():
+        if isinstance(window, QQuickWindow):
+            root = window.contentItem()
+            if root is not None and (root == item or root.isAncestorOf(item)):
+                return window
+    return None
 
 
 class RasterSurface(QQuickPaintedItem):
@@ -47,6 +131,7 @@ class RasterSurface(QQuickPaintedItem):
         self.widthChanged.connect(self.invalidate)
         self.heightChanged.connect(self.invalidate)
         self.visibleChanged.connect(self.invalidate)
+        self._window = None
         self._window_connection = None
         self.windowChanged.connect(self._window_changed)
 
@@ -54,6 +139,11 @@ class RasterSurface(QQuickPaintedItem):
         if self._window_connection:
             from PySide6.QtCore import QObject
             QObject.disconnect(self._window_connection)
+        # The window is kept as it comes with the signal, never asked with self.window(): PySide takes what a
+        # function returns as a pointer for a child of the object asked, so the window would become a child of this
+        # item, and when QML destroys the item (a delegate, a page) every Python reference to the window's own
+        # children, the root item first, is declared dead while the object lives. tests/casa/test_surface_window.py
+        self._window = window
         self._window_connection = window.visibleChanged.connect(self.invalidate) if window else None
         self.invalidate()
 
@@ -86,28 +176,36 @@ class RasterSurface(QQuickPaintedItem):
     def _watch(self, item):
         if item not in self._watched:
             self._watched.add(item)
-            meta = item.metaObject()
-            signals = set()
-            for index in range(meta.propertyCount()):
-                prop = meta.property(index)
-                if prop.hasNotifySignal():
-                    name = bytes(prop.notifySignal().name()).decode()
-                    if name not in signals:
-                        signal = getattr(item, name, None)
-                        if signal is not None:
-                            signal.connect(lambda: self.invalidate())
-                        signals.add(name)
+            # the meta-object's Python object is let go once read («'QMetaObject' object has no attribute
+            # 'objectName'», one run in three of the workbench's tests on Linux: one was kept for every element
+            # watched). tests/casa/test_surface_window.py
+            for name in read_meta_object(item, _notify_signals):
+                signal = getattr(item, name, None)
+                if signal is not None:
+                    signal.connect(lambda: self.invalidate())
             watched = self._watched     # not through self: after its destruction the surface holds nothing
             item.destroyed.connect(lambda: watched.discard(item))
-        for child in item.childItems():
-            self._watch(child)
+        # A flush virtual table shares this raster. Its revision signal already
+        # covers delegate changes, just as when the table owned the raster.
+        if item.property('edgeToEdge') and (revision := item.property('revisionSource')) is not None:
+            if revision not in self._watched:
+                self._watched.add(revision)
+                revision.changed.connect(self.invalidate)
+            return
+        children = item.childItems()
+        # A nested compositor publishes its new image through revisionChanged.
+        # Watch it and its surroundings, but leave its source to that compositor.
+        composited = {child.source for child in children if isinstance(child, RasterSurface)}
+        for child in children:
+            if child not in composited:
+                self._watch(child)
 
     def _capture(self):
         source = self._source
-        if (source is None or not self.window() or not self.window().isVisible() or not self.isVisible()
+        if (source is None or self._window is None or not self._window.isVisible() or not self.isVisible()
                 or not source.isVisible() or source.width() <= 0 or source.height() <= 0):
             return
-        revision_source = self.parentItem().property('revisionSource')
+        revision_source = parent_item(self).property('revisionSource')
         if revision_source is None:
             self._watch(source)
         elif revision_source not in self._watched:
@@ -123,7 +221,7 @@ class RasterSurface(QQuickPaintedItem):
             self._grab = None
 
     def _watch_parameters(self):
-        owner = self.parentItem()
+        owner = parent_item(self)
         if owner not in self._watched:
             self._watched.add(owner)
             for name in ('radiusChanged', 'fadeChanged', 'topBandChanged', 'bottomBandChanged',
@@ -144,7 +242,7 @@ class RasterSurface(QQuickPaintedItem):
     def paint(self, painter):
         if self._image.isNull():
             return
-        owner = self.parentItem()
+        owner = parent_item(self)
         radius = owner.property('radius')
         rect = QRectF(0, 0, self.width(), self.height())
         path = QPainterPath()

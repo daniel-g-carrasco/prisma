@@ -2,16 +2,52 @@
 """Lazy accessible rows/cells, independent of recycled visual delegates.
 
 No interfaces are created per rendered cell. A native client requests rows and
-cells on demand. Keys survive resets; detached entries become invalid. Each
-window owns its interface cache until Qt destroys the underlying object.
-"""
-import weakref
+cells on demand. Keys survive resets; detached entries become invalid.
 
+One owner for every interface the kit makes: Qt. A table's interface is made
+when Qt asks for it (once per table: Qt keeps the answer in its own cache) and
+Qt deletes it when the table goes; the rows and cells are registered with Qt
+when they are made and Qt deletes them when their table has gone. Python never
+deletes one: `_tables` keeps each Python object until Qt has deleted its C++
+object, then lets it go. An interface is never handed out twice: Qt registers
+every answer, and an interface registered for two tables is deleted twice
+(the 0xC0000374 of Quotario's suites, 27-28/11/2026). The key is the table's
+C++ address, never id() of a Python wrapper: PySide makes a wrapper for the
+factory's call and frees it on return, and the next table's wrapper may be born
+at the same address.
+
+Nothing here leaves a Python object behind its C++ object: the factory, asked
+for every object that has an accessible name, reads class names through
+class_names() (the Python object of a meta-object QML made, kept registered,
+answered for the next object built at its address: «'QMetaObject' object has no
+attribute 'metaObject'» in the factory, the workflow's runner, 28/11/2026), and
+no table is asked for its window or its parent item through the method (both
+would become children of the table for PySide, and be declared dead with it).
+Every use of the table first asks whether Qt still has it.
+"""
 from PySide6.QtCore import QPointF, QRect
 from PySide6.QtGui import QAccessible, QAccessibleInterface, QAccessibleObject
-from shiboken6 import isValid
+from shiboken6 import getCppPointer, isValid
 
-_tables = {}
+from .surface import class_names, parent_item, window_of
+
+_tables = {}        # table_key(table) -> its AccessibleTable, kept until Qt has deleted it
+
+
+def table_key(table):
+    """The key of a table in `_tables`: its C++ address, the same for every Python wrapper of the table."""
+    return getCppPointer(table)[0]
+
+
+def _registered(node):
+    """A row or a cell handed to Qt: Qt's from now on, deleted by Qt when its table has gone."""
+    QAccessible.registerAccessibleInterface(node)
+    return node
+
+
+def _global_rect(item):
+    """item's rectangle on the screen."""
+    return QRect(item.mapToGlobal(QPointF()).toPoint(), item.size().toSize())
 
 
 class _Node(QAccessibleInterface):
@@ -21,14 +57,16 @@ class _Node(QAccessibleInterface):
         self.cells = {}
 
     def isValid(self):
-        return (self.table.isValid() and self.table.model is not None and self.table.model.rowForKey(self.key) >= 0
+        # the table's interface may already be deleted by Qt (its table gone) while a client still holds this node
+        return (isValid(self.table) and self.table.isValid() and self.table.model is not None
+                and self.table.model.rowForKey(self.key) >= 0
                 and (self.column is None or any(c['key'] == self.column for c in self.table.columns)))
 
     def object(self):
         return None
 
     def window(self):
-        return self.table.object().window() if self.table.isValid() else None
+        return window_of(self.table.object()) if isValid(self.table) and self.table.isValid() else None
 
     def parent(self):
         return self.table if self.column is None else self.table.row(self.key)
@@ -44,7 +82,7 @@ class _Node(QAccessibleInterface):
             return None
         key = self.table.columns[index]['key']
         if key not in self.cells:
-            self.cells[key] = _Node(self.table, self.key, key)
+            self.cells[key] = _registered(_Node(self.table, self.key, key))
         return self.cells[key]
 
     def indexOfChild(self, child):
@@ -98,7 +136,6 @@ class _Node(QAccessibleInterface):
 class AccessibleTable(QAccessibleObject):
     def __init__(self, root):
         super().__init__(root)
-        self._root_ref = weakref.ref(root)
         self.rows = {}
 
     @property
@@ -111,8 +148,15 @@ class AccessibleTable(QAccessibleObject):
         return controller.items if controller else []
 
     def isValid(self):
-        root = self._root_ref()
-        return root is not None and isValid(root)
+        # Qt's own weak pointer to the table: no Python wrapper is asked for (the factory's was freed at once, and a
+        # table being destroyed must not be wrapped), and a table born with accessibility already on keeps its rows
+        return QAccessibleObject.isValid(self)
+
+    def nodes(self):
+        """The rows and cells made for this table, every one registered with Qt."""
+        for row in self.rows.values():
+            yield row
+            yield from row.cells.values()
 
     def role(self):
         return QAccessible.Role.Table
@@ -124,26 +168,24 @@ class AccessibleTable(QAccessibleObject):
         return result
 
     def text(self, kind):
-        return self.object().property('accessibilityName') if kind == QAccessible.Text.Name else ''
+        return self.object().property('accessibilityName') if kind == QAccessible.Text.Name and self.isValid() else ''
 
     def setText(self, kind, text):
         return None
 
+    def window(self):
+        return window_of(self.object()) if self.isValid() else None
+
     def parent(self):
-        item = self.object().parentItem()
+        item = parent_item(self.object()) if self.isValid() else None
         return QAccessible.queryAccessibleInterface(item) if item else None
 
     def rect(self):
-        root = self.object()
-        window = root.window()
-        if not window:
-            return QRect()
-        point = window.mapToGlobal(root.mapToScene(QPointF()).toPoint())
-        return QRect(point, root.size().toSize())
+        return _global_rect(self.object()) if self.isValid() else QRect()
 
     def row(self, key):
         if key not in self.rows:
-            self.rows[key] = _Node(self, key)
+            self.rows[key] = _registered(_Node(self, key))
         return self.rows[key]
 
     def childCount(self):
@@ -156,17 +198,20 @@ class AccessibleTable(QAccessibleObject):
         return self.model.rowForKey(child.key) if isinstance(child, _Node) and child.table is self and self.model else -1
 
     def childAt(self, x, y):
-        view = self.object().property('view')
+        view = self.object().property('view') if self.isValid() else None
         if not view:
             return None
         return next((self.child(i) for i in range(max(0, view.property('topRow')), min(self.childCount(), view.property('bottomRow')+1))
                      if self.child(i).rect().contains(x, y)), None)
 
     def focusChild(self):
-        state = self.object().property('state')
+        state = self.object().property('state') if self.isValid() else None
         return self.row(state.currentKey) if state and state.currentKey else None
 
     def visual_rect(self, key, column):
+        view = self.object().property('view') if self.isValid() else None
+        if not view:
+            return QRect()
         row = self.model.rowForKey(key)
         index = next((i for i, c in enumerate(self.columns) if c['key'] == column), -1)
         result = QRect()
@@ -174,30 +219,48 @@ class AccessibleTable(QAccessibleObject):
             nonlocal result
             name = item.objectName()
             if item.isVisible() and name.startswith(f'dataCell-{row}-') and (index < 0 or name == f'dataCell-{row}-{index}'):
-                point = item.window().mapToGlobal(item.mapToScene(QPointF()).toPoint())
-                cell = QRect(point, item.size().toSize())
-                result = result.united(cell)
+                result = result.united(_global_rect(item))
             for child in item.childItems():
                 visit(child)
         visit(self.object())
-        view = self.object().property('view')
-        if not view or not view.window():
-            return QRect()
-        origin = view.window().mapToGlobal(view.mapToScene(QPointF()).toPoint())
-        return result.intersected(QRect(origin, view.size().toSize()))
+        return result.intersected(_global_rect(view))
+
+
+def _forget_deleted():
+    """Let go of the interfaces Qt has deleted with their tables, after asking Qt to delete their rows and cells."""
+    for key, table in list(_tables.items()):
+        if not isValid(table):
+            for node in table.nodes():
+                QAccessible.deleteAccessibleInterface(QAccessible.uniqueId(node))
+            del _tables[key]
+
+
+_TABLE_CLASSES = {}     # a class name -> whether it is the DataTable's or of a component made of a DataTable
 
 
 def factory(class_name, obj):
-    meta = obj.metaObject()
-    while meta:
-        if meta.className().startswith('DataTable_QMLTYPE_'):
-            key = id(obj)
-            if key not in _tables:
-                _tables[key] = AccessibleTable(obj)
-                obj.destroyed.connect(lambda _obj=None, key=key: _tables.pop(key, None))
-            return _tables[key]
-        meta = meta.superClass()
-    return None
+    """Qt asks only for a table it has no interface for: a new one every time, never one handed out before. Qt asks
+    for each class of the object, its own first, until a factory answers (Qt Quick's answers at the first for any
+    accessible item): so the whole chain is read at the first call, as a component made of a DataTable is a table
+    too, never through obj.metaObject().
+
+    What a class name answers is kept: whether that class is the DataTable's or inherits from it, which is the
+    class's own and the same for every object (QML numbers its classes once in a process). A page brings thousands
+    of elements of a few classes, and Qt asks for every class of each: reading the whole chain again at every call
+    cost up to 61 ms on opening Quotario's Price list (3,921 calls, 04/12/2026)."""
+    table = _TABLE_CLASSES.get(class_name)
+    if table is None:
+        names = class_names(obj)
+        own = names[names.index(class_name):] if class_name in names else names
+        table = any(name.startswith('DataTable_QMLTYPE_') for name in own)
+        if len(_TABLE_CLASSES) > 4096:
+            _TABLE_CLASSES.clear()
+        _TABLE_CLASSES[class_name] = table
+    if not table:
+        return None
+    _forget_deleted()
+    interface = _tables[table_key(obj)] = AccessibleTable(obj)
+    return interface
 
 
 def install():

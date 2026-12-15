@@ -1,0 +1,118 @@
+[
+  {
+    "id": "data-table",
+    "qml": "data-table.qml",
+    "surfaceIds": [
+      "data-table"
+    ],
+    "scrollObjectName": "dataViewport"
+  },
+  {
+    "id": "card",
+    "qml": "card.qml",
+    "surfaceIds": [
+      "card"
+    ],
+    "scrollObjectName": null
+  },
+  {
+    "id": "table",
+    "qml": "table.qml",
+    "surfaceIds": [
+      "table"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "list",
+    "qml": "list.qml",
+    "surfaceIds": [
+      "list"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "tree",
+    "qml": "tree.qml",
+    "surfaceIds": [
+      "tree"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "dialog",
+    "qml": "dialog.qml",
+    "surfaceIds": [
+      "dialog"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "popup",
+    "qml": "popup.qml",
+    "surfaceIds": [
+      "popup"
+    ],
+    "scrollObjectName": null
+  },
+  {
+    "id": "menu",
+    "qml": "menu.qml",
+    "surfaceIds": [
+      "menu"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "combo",
+    "qml": "combo.qml",
+    "surfaceIds": [
+      "combo"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "scrollpage",
+    "qml": "scrollpage.qml",
+    "surfaceIds": [
+      "scrollpage"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "panelpage",
+    "qml": "panelpage.qml",
+    "surfaceIds": [
+      "panelpage"
+    ],
+    "scrollObjectName": "surfaceScroll"
+  },
+  {
+    "id": "infogroup",
+    "qml": "infogroup.qml",
+    "surfaceIds": [
+      "infogroup"
+    ],
+    "scrollObjectName": null
+  },
+  {
+    "id": "workbench-file",
+    "workbench": "file",
+    "visibleObjects": ["fileNavigation", "fileNav_open", "fileSectionTitle"]
+  },
+  {
+    "id": "workbench-settings",
+    "workbench": "settings",
+    "visibleObjects": ["fileNav_appearance", "settingsPage", "settingsAppearancePreview"]
+  },
+  {
+    "id": "workbench-panel",
+    "workbench": "panel",
+    "visibleObjects": ["leftPanel", "projectFixtureField"]
+  },
+  {
+    "id": "workbench-dialog",
+    "workbench": "dialog",
+    "visibleObjects": ["dialogTitle", "dialogBody", "dialogReject"]
+  }
+]

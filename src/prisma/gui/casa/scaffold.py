@@ -8,11 +8,26 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QFont, QPainterPath
-from PySide6.QtQml import QJSValue
+from PySide6.QtQml import QJSEngine, QJSValue
 
 from . import arrangement, shortcuts
+from .settings import MEMORY_LABELS
 from .style import icons
 from .style.design import Button, Layout, Motion, Size, Space
+
+
+def table_command_group(title, capabilities, commands_by_capability, *, span=None):
+    """Build a toolbar group from a table's capabilities and registered command IDs."""
+    commands = list(dict.fromkeys(
+        command for capability, ids in commands_by_capability.items() if capability in capabilities
+        for command in ids
+    ))
+    if not commands:
+        return []
+    small = {"labels": commands.copy()}
+    if span in commands and len(commands) > 1:
+        small["span"] = span
+    return [{"title": title, "commands": commands, "small": small}]
 
 
 class Words(QObject):
@@ -67,6 +82,7 @@ class Work(QObject):
     changed = Signal()
     busyChanged = Signal()      # Meridiana R731: only when the commands in progress change, not at each step of a job
     slotsChanged = Signal()     # Meridiana R731: only when the rows a page shows change (_follow_slots)
+    ended = Signal(str, str)    # a job's row is about to go: its id and "done", "failed" or "cancelled"
 
     def __init__(self, scaffold, provider):
         super().__init__(scaffold)
@@ -76,6 +92,8 @@ class Work(QObject):
             provider.changed.connect(self.changed)
             provider.changed.connect(self._follow_busy)
             provider.changed.connect(self._follow_slots)
+        if provider and hasattr(provider, 'ended'):
+            provider.ended.connect(self.ended)
         self._follow_slots()
 
     rows = Property('QVariantList', lambda self: list(self.provider.rows) if self.provider and hasattr(self.provider, 'rows') else [], notify=changed)
@@ -236,6 +254,8 @@ class Preferences(QObject):
         appearance = {'theme': 'light', 'accent': 'indigo', 'backgrounds': 'meridiana', 'font': 'plex', 'textSize': 'medium',
                       'density': 'normal', 'phaseMotion': False, **icons.DEFAULTS}
         appearance.update(state['appearance'])
+        if 'memoryMode' in state:
+            appearance['memoryMode'] = state['memoryMode']
         appearance.update(text_size=appearance['textSize'], reduced_motion=state['reducedMotion'], language=state['language'])
         window = self.scaffold.controller.window
         mode = window.property('toolbarMode') if window else ''
@@ -286,7 +306,7 @@ class Preferences(QObject):
         def choice(key, label, options):
             return {'key': key, 'label': tr(label), 'kind': 'choice', 'enabled': True, 'description': '',
                         'options': [{'value': value, 'label': tr(title)} for value, title in options]}
-        return {'appearance': [choice('theme', 'Theme', list(theme_names().items())),
+        fields = {'appearance': [choice('theme', 'Theme', list(theme_names().items())),
             choice('accent', 'Colour', list(colour_names().items())),
             choice('backgrounds', 'Backgrounds', list(background_names().items())),
             choice('iconStroke', 'Stroke of the icons', [('regular', 'Normal'), ('light', 'Thin'),
@@ -304,6 +324,9 @@ class Preferences(QObject):
             {'key': 'phaseMotion', 'label': tr('Animations when the phase changes'), 'kind': 'bool', 'enabled': True,
              'description': ''},
             {'key': 'reduced_motion', 'label': tr('Reduce motion'), 'kind': 'bool', 'enabled': True, 'description': ''}], 'keyboard': []}
+        if 'memoryMode' in self.scaffold.controller.settings.values:
+            fields['performance'] = [choice('memoryMode', 'Memory use', MEMORY_LABELS.items())]
+        return fields
 
     @Slot(str)
     def showSection(self, key):
@@ -316,7 +339,9 @@ class Preferences(QObject):
         if isinstance(value, QJSValue):
             value = value.toVariant()
         self._undo = ctl.settings.values
-        if key in ('reduced_motion', 'language'):
+        if key == 'memoryMode':
+            ctl.settings.set_value(key, value)
+        elif key in ('reduced_motion', 'language'):
             ctl.settings.set_value('reducedMotion' if key == 'reduced_motion' else key, bool(value) if key == 'reduced_motion' else value)
         elif key in ('toolbar', 'toolbar_place', 'menu_bar'):
             if ctl.window:
@@ -345,7 +370,9 @@ class Preferences(QObject):
     def undoLast(self):
         if self._undo:
             previous, self._undo = self._undo, None
-            for key in ('appearance', 'reducedMotion', 'language', 'layout'):
+            for key in ('appearance', 'reducedMotion', 'language', 'layout', 'memoryMode'):
+                if key not in previous:
+                    continue
                 self.scaffold.controller.settings.set_value(key, previous[key])
             window = self.scaffold.controller.window
             if window and previous['layout'].get('workbench'):
@@ -354,7 +381,9 @@ class Preferences(QObject):
 
     @Slot(str)
     def restoreDefaults(self, section):
-        if section == 'appearance':
+        if section == 'performance':
+            self.setValue('memoryMode', 'auto')
+        elif section == 'appearance':
             ctl = self.scaffold.controller
             self._undo = ctl.settings.values
             ctl.settings.set_value('appearance', {'theme': 'system', 'accent': 'indigo',
@@ -452,6 +481,12 @@ class Tasks(QObject):
     busy = Property(bool, lambda self: False, constant=True)
     canShare = Property(bool, lambda self: callable(self.scaffold.services.get('feedback')), constant=True)
     message = Property(str, lambda self: self.scaffold.controller.dialogs.content.get('message', ''), notify=changed)
+    # a message's own actions besides Close (Daniel 27/11/2026, Quotario: an output that could not be written said what to
+    # do and did not offer it): content['actions'] = [{'text', 'enabled', 'run'}], on the window's row of buttons at
+    # the left of Close; one closes the message and runs (runAction)
+    messageActions = Property('QVariantList', lambda self: [
+        {'text': entry.get('text', ''), 'enabled': entry.get('enabled', True)}
+        for entry in self.scaffold.controller.dialogs.content.get('actions', [])], notify=changed)
     rows = Property('QVariantList', lambda self: [], constant=True)
     columns = Property('QVariantList', lambda self: [], constant=True)
     labels = Property('QVariantMap', lambda self: dict(self.scaffold.preferences.text,
@@ -484,6 +519,14 @@ class Tasks(QObject):
     @Slot()
     def cancel(self):
         self.scaffold.controller.dialogs.dismiss()
+
+    @Slot(int)
+    def runAction(self, index):
+        actions = self.scaffold.controller.dialogs.content.get('actions', [])
+        run = actions[index].get('run') if 0 <= index < len(actions) else None
+        self.cancel()
+        if callable(run):
+            run()
 
     @Slot()
     def accept(self):
@@ -535,14 +578,15 @@ class Tasks(QObject):
 
 
 # services['workspaces'] (Scaffold._checked_workspaces): what a page may declare, and where the panels of the kit stand
-WORKSPACE_KEYS = frozenset({'panels', 'zones', 'open', 'sizes', 'bottom_span'})
+WORKSPACE_KEYS = frozenset({'panels', 'zones', 'open', 'sizes', 'bottom_span', 'stacks', 'left_fraction'})
 HOME_ZONES = {'project': 'left', 'properties': 'right', 'checks': 'bottom'}
 
 
 class HelpBook(QObject):
     """The texts of the help next to things (Controls/Help.qml, HelpBubble.qml, a field's «?»: TextField.helpKey), from
     services['help'] = {key: {'text': ..., 'tip': ..., 'source': ...}}: Meridiana's helpBook backend without its manual
-    and its assistant (Daniel 21/11/2026: the help of Quotario's search, «disegnamolo allo stile Meridiana»)."""
+    and its assistant. Grouped entries add `groups` (a list of title and examples maps) and `exampleNote`.
+    (Daniel 21/11/2026: the help of Quotario's search, «disegnamolo allo stile Meridiana»)."""
 
     def __init__(self, entries, parent=None):
         super().__init__(parent)
@@ -554,7 +598,8 @@ class HelpBook(QObject):
     @Slot(str, result='QVariantMap')
     def entry(self, key):
         found = self._entries.get(key, {})
-        return {'key': key, 'text': found.get('text', ''), 'source': found.get('source', ''), 'manual': ''}
+        return {'key': key, 'text': found.get('text', ''), 'source': found.get('source', ''), 'manual': '',
+                'groups': found.get('groups', []), 'exampleNote': found.get('exampleNote', '')}
 
     @Slot(str, result=str)
     def tip(self, key):
@@ -571,6 +616,7 @@ class HelpBook(QObject):
 
 class Scaffold(QObject):
     changed = Signal()
+    wordsChanged = Signal()
     catalogChanged = Signal()
     enabledChanged = Signal()
     commandRequested = Signal(str)
@@ -590,15 +636,19 @@ class Scaffold(QObject):
         self.defaults = {key: c.shortcut for key, c in controller._commands.items()}
         self._notice, self._notice_kind, self._notice_fading = '', '', False
         self._notice_of = ''
-        self._catalog = {key: (c.text, c.label, c.shortcut, c.tip) for key, c in controller._commands.items()}
+        self._notice_generation = 0
+        self._catalog = {key: self._caption(c) for key, c in controller._commands.items()}
         self._closing, self._recovery = Closing(self), Recovery(self)
         self._work, self._properties = Work(self, services.get('work')), Properties(self, services.get('properties'))
         self._file, self._preferences = FilePage(self), Preferences(self)
         self._tasks = Tasks(self)
+        self._command_values, self._released = {}, False
+        controller.closed.connect(self._release_command_values)
         controller.changed.connect(self.changed)
         for command in controller._commands.values():
             command.changed.connect(self._command_changed)
             command.changed.connect(self._file.stateChanged)
+        controller.settings.changed.connect(self.wordsChanged)
         controller.settings.changed.connect(self.changed)
         controller.files.changed.connect(self.changed)
         controller.files.finished.connect(self._file_finished)
@@ -614,13 +664,38 @@ class Scaffold(QObject):
     partSources = Property('QVariantMap', lambda self: {'file': '../File/WorkbenchFile.qml'}, constant=True)
     stalePhases = Property('QVariantList', lambda self: [], constant=True)
     staleTip = Property(str, lambda self: '', constant=True)
+    def command_map(self, key):
+        """The commands' `key` (note, enabled, checked or currentIcon) by command id, as a Python dict: the notes only
+        of the commands that have one."""
+        values = {c.id: getattr(c, key) for c in self.controller._commands.values()}
+        return {name: value for name, value in values.items() if value} if key == 'note' else values
+
+    def _command_value(self, key):
+        # Some two thousand bindings of the bar, the side and the menus read these maps at each change of a command:
+        # a dict converted for each read cost about 150 ms in Quotario (27/11/2026). One JS object of the window's
+        # engine for each map and change instead, made again after every change and let go when the window closes,
+        # before its engine goes (a QJSValue belongs to its engine). The properties are QVariant, which carries the JS
+        # object as it is and, once the values are let go or where there is no engine, the plain dict: declared as
+        # QJSValue they could not carry the dict, and a window closing wrote a line for each binding still reading.
+        value = self._command_values.get(key)
+        if value is None:
+            value = self.command_map(key)
+            engine = self.controller.parent()
+            if isinstance(engine, QJSEngine) and not self._released:
+                value = self._command_values[key] = engine.toScriptValue(value)
+        return value
+
+    def _release_command_values(self):
+        self._released = True
+        self._command_values.clear()
+
     # R564: why a command is off, beside it in the menus and under its name in the tooltip; nothing while it is on
-    commandNote = Property('QVariantMap', lambda self: {c.id: c.note for c in self.controller._commands.values() if c.note}, notify=enabledChanged)
-    commandEnabled = Property('QVariantMap', lambda self: {c.id: c.enabled for c in self.controller._commands.values()}, notify=enabledChanged)
+    commandNote = Property('QVariant', lambda self: self._command_value('note'), notify=enabledChanged)
+    commandEnabled = Property('QVariant', lambda self: self._command_value('enabled'), notify=enabledChanged)
     # A command with two states (Command.checked) is lit in the bar, in its side form and in the menus
-    commandChecked = Property('QVariantMap', lambda self: {c.id: c.checked for c in self.controller._commands.values()}, notify=enabledChanged)
+    commandChecked = Property('QVariant', lambda self: self._command_value('checked'), notify=enabledChanged)
     # the sign of each command's state (Command.icon_on, icon_off): the bar, the side and the menus follow it live
-    commandIcon = Property('QVariantMap', lambda self: {c.id: c.currentIcon for c in self.controller._commands.values()}, notify=enabledChanged)
+    commandIcon = Property('QVariant', lambda self: self._command_value('currentIcon'), notify=enabledChanged)
     # services['page_tabs']: 'always' (the default) or 'several': the row of the tabs only when there is more than one page
     pageTabs = Property(bool, lambda self: self.services.get('page_tabs', 'always') != 'several' or len(self.controller._pages) > 1, constant=True)
     bottomSpan = Property(str, lambda self: self._bottom_span, constant=True)
@@ -636,7 +711,7 @@ class Scaffold(QObject):
         'tabHeight': Size.CONTROL+Space.XS, 'badge': Button.SMALL[0], 'cardPad': [Space.L-2, Space.S, Space.L-2, Space.S-1],
         'leftWidth': 310, 'rightWidth': 370, 'checksHeight': 230}, constant=True)
 
-    @Property('QVariantMap', notify=changed)
+    @Property('QVariantMap', notify=wordsChanged)
     def words(self):
         source = {'title': 'Casa', 'file': 'File', 'properties': 'Properties', 'project': 'Project', 'checks': 'Details',
                       'close': 'Close', 'closeCard': 'Close the panel; View > Panels brings it back', 'tools': 'Tools',
@@ -660,11 +735,11 @@ class Scaffold(QObject):
         strip = self.tr('All of them: {names} (the right button too)').format(names=', '.join([label, *(t['label'] for t in more)]))
         face_tip = tip
         if more:
-            head, separator, rest = tip.partition('\n')
-            face_tip = head + '. ' + self.tr('{n} more in the arrow').format(n=len(more)) + (separator + rest if rest else '')
+            face_tip += '\n' + self.tr('{n} more in the arrow').format(n=len(more))
         return {'command': command.id, 'title': command.text, 'label': label, 'icon': getattr(command, 'currentIcon', getattr(command, 'icon', 'folder-open')),
                     'tip': tip, 'faceTip': face_tip, 'stripTip': strip if more else '', 'keys': [command.shortcut] if command.shortcut else [],
-                    'enabled': True, 'primary': False, 'fixed': False, 'danger': False, 'more': more}
+                    'enabled': True, 'primary': False, 'fixed': False, 'danger': False, 'more': more,
+                    'large': bool(getattr(command, 'large', False))}
 
     @Property('QVariantList', notify=catalogChanged)
     def phases(self):
@@ -698,10 +773,17 @@ class Scaffold(QObject):
         return [dict(group, commands=[command(key) for key in group['commands'] if self.controller.command(key)],
             submenus=group.get('submenus', []), mnemonic=group.get('mnemonic', '')) for group in groups]
 
+    @staticmethod
+    def _caption(command):
+        return command.text, command.label, command.shortcut, command.tip
+
+    @Slot()
     def _command_changed(self):
-        catalog = {key: (c.text, c.label, c.shortcut, c.tip) for key, c in self.controller._commands.items()}
-        if catalog != self._catalog:
-            self._catalog = catalog
+        self._command_values.clear()
+        command = self.sender()
+        caption = self._caption(command)
+        if caption != self._catalog[command.id]:
+            self._catalog[command.id] = caption
             self.catalogChanged.emit()
         self.enabledChanged.emit()
 
@@ -767,9 +849,12 @@ class Scaffold(QObject):
 
     def _checked_workspaces(self, value):
         """services['workspaces'] = {page: {'panels': [ids], 'zones': {id: zone}, 'open': {id: bool},
-        'sizes': {'left'|'right'|'bottom': px}, 'bottom_span': 'wide'|'center'}}: each page has its own panels and
-        remembers its own arrangement (Daniel 21/11/2026: «in ogni fase dev'essere possibile creare un workspace
-        indipendente»). A page left out has every panel. Without it the window has one workspace, as Meridiana."""
+        'sizes': {'left'|'right'|'bottom': px}, 'bottom_span': 'wide'|'center', 'stacks': {side: [ids]},
+        'left_fraction': 0..0.32}}: each page has its own panels and remembers its own arrangement (Daniel 21/11/2026:
+        «in ogni fase dev'essere possibile creare un workspace indipendente»). `stacks`: the panels a side shows one
+        above the other at the first visit, from the top. `left_fraction`: the left side's first width as a share of
+        the workspace, for a page whose tree needs more than the standard width. A page left out has every panel.
+        Without it the window has one workspace, as Meridiana."""
         if value is None:
             return None
         known = set(self.controller._panels) | {'properties'}
@@ -780,12 +865,19 @@ class Scaffold(QObject):
                 raise ValueError('Invalid workspace for page: ' + str(page))
             panels = list(spec.get('panels', sorted(known)))
             zones, opened, sizes = dict(spec.get('zones', {})), dict(spec.get('open', {})), dict(spec.get('sizes', {}))
+            stacks = {side: list(sequence) for side, sequence in spec.get('stacks', {}).items()}
+            fraction = spec.get('left_fraction', 0)
             span = spec.get('bottom_span', self._bottom_span)
             if (set(panels) - known or set(zones) - known or set(opened) - known
                     or set(zones.values()) - {'left', 'right', 'bottom', 'floating'}
+                    or set(stacks) - {'left', 'right', 'bottom'}
+                    or any(len(sequence) != len(set(sequence)) or set(sequence) - set(panels)
+                           for sequence in stacks.values())
+                    or not isinstance(fraction, (int, float)) or not 0 <= fraction <= 0.32
                     or set(sizes) - {'left', 'right', 'bottom'} or span not in ('wide', 'center')):
                 raise ValueError('Invalid workspace for page: ' + str(page))
-            result[page] = {'panels': panels, 'zones': zones, 'open': opened, 'sizes': sizes, 'bottom_span': span}
+            result[page] = {'panels': panels, 'zones': zones, 'open': opened, 'sizes': sizes, 'bottom_span': span,
+                            'stacks': stacks, 'left_fraction': fraction}
         return result
 
     @Slot(str, str, result=bool)
@@ -804,6 +896,7 @@ class Scaffold(QObject):
                   for key in keys}
         metrics = self.metrics
         return {'zones': dict(spec.get('zones', {})), 'open': opened, 'sizes': dict(spec.get('sizes', {})),
+                'stacks': spec.get('stacks', {}), 'leftFraction': spec.get('left_fraction', 0),
                 'homes': homes, 'firstSizes': {'left': metrics['leftWidth'], 'right': metrics['rightWidth'],
                                                'bottom': metrics['checksHeight']}}
 
@@ -924,19 +1017,22 @@ class Scaffold(QObject):
         self._notice = self._notice_of = ' · '.join(line for line in str(text).splitlines() if line)
         self._notice_kind = kind
         self._notice_fading = False
-        self.changed.emit()
+        # the same sentence told again starts a fresh interval: the timers of the earlier telling do nothing
+        self._notice_generation += 1
+        generation = self._notice_generation
         notice = self._notice
+        self.changed.emit()
         if not ms:
             return
         fade = Motion.SLOW if kind == 'done' else 0
 
         def fading():
-            if self._notice == notice:
+            if self._notice_generation == generation and self._notice == notice:
                 self._notice_fading = True
                 self.changed.emit()
 
         def clear():
-            if self._notice == notice:
+            if self._notice_generation == generation and self._notice == notice:
                 self._notice, self._notice_kind, self._notice_fading = '', '', False
                 self.changed.emit()
         if fade:

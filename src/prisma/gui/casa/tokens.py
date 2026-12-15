@@ -23,7 +23,7 @@ from PySide6.QtGui import (
 
 from . import translator
 from .style import design, icons, theme_colors
-from .style.theme import FONTS, SystemAccent, _font_families
+from .style.theme import FONTS, SystemAccent, _font_families, mono_font_family
 
 
 class _Plain:
@@ -71,7 +71,7 @@ class ThemeTokens(QObject):
                              # pages and cards fading in and out), off by default; the same key in Meridiana
                              'phaseMotion': False, **icons.DEFAULTS}
         self._revision = 0
-        self._veils, self._veil_colour = 0, QColor()           # R586 (c), veil()
+        self._veils = {}                                      # R586 (c), veil()
         self._system = SystemAccent.of(QGuiApplication.instance())
         self._system.changed.connect(self._system_changed)
         self._build()
@@ -103,8 +103,9 @@ class ThemeTokens(QObject):
                 self._maps[section].update(values)
         self._maps['icon'].update(STROKE=o['iconStroke'], LIGHT_FROM=icons.LIGHT_FROM, LIGHT_MIN_DPR=icons.LIGHT_MIN_DPR)   # docs/30-icone.md
         # the curves are names in design.Motion (it has no Qt): the Quick reads the numbers of its Easing.* (F4)
-        for name in ('EASE', 'EASE_IN', 'EASE_SWING'):
-            self._maps['motion'][name] = QEasingCurve.Type[getattr(design.Motion, name)].value
+        for name, value in self._maps['motion'].items():
+            if name.startswith('EASE'):
+                self._maps['motion'][name] = QEasingCurve.Type[value].value
         # Read the current Widgets scale, subtract its offset and apply this engine's.
         delta = design.TEXT_SIZES[o['textSize']] - design.TEXT_SIZES[design.text_size()]
         for name in ('TINY', 'CAPTION', 'SMALL', 'BODY', 'TITLE', 'HEADING', 'DISPLAY', 'CONTROL', 'MICRO'):
@@ -122,6 +123,7 @@ class ThemeTokens(QObject):
         family, tight = _font_families(o['font'], self._resources)
         self._family = family or QGuiApplication.font().family()
         self._bar_family = tight or self._family
+        self._mono_family = mono_font_family(self._resources.fonts)
         self._tokens = {k: v for k, v in self._colors.items() if isinstance(v, str)}
         self._tokens.update({'plan_' + k: v for k, v in self._colors['plan'].items()})
         self._tokens.update(body=self._text['body']['size'], title=self._text['title']['size'],
@@ -175,19 +177,27 @@ class ThemeTokens(QObject):
         self._revision += 1
         self.changed.emit()
 
-    # R586 (c): the modal windows shown (Controls/ModalVeil.qml) and the colour of their veil; window_frame.FrameTheme
-    # puts the same veil on the title bar while one is shown
-    veiled = Signal()
+    # R586 (c): FrameTheme uses the strongest visible contribution for this owner, as the Quick overlay does.
+    veiled = Signal(QObject)
 
-    @Slot(bool, QColor)
-    def veil(self, on, colour):
-        self._veils = max(0, self._veils + (1 if on else -1))
-        self._veil_colour = QColor(colour)
-        self.veiled.emit()
+    @Slot(QObject, QObject, QColor)
+    def veil(self, window, source, colour):
+        if window is None or source is None:
+            return
+        previous = self.veil_colour(window)
+        if colour.alphaF() > 0:
+            self._veils.setdefault(window, {})[source] = QColor(colour)
+        elif window in self._veils:
+            contributions = self._veils[window]
+            contributions.pop(source, None)
+            if not contributions:
+                del self._veils[window]
+        if self.veil_colour(window) != previous:
+            self.veiled.emit(window)
 
-    def veil_colour(self):
-        """The veil over the window while a modal window is shown, None when there is none."""
-        return self._veil_colour if self._veils > 0 else None
+    def veil_colour(self, window):
+        """The current veil colour of this owner, or None when its overlay is clear."""
+        return max(self._veils.get(window, {}).values(), key=QColor.alphaF, default=None)
 
     @Slot(str, str, bool, result='QVariantMap')
     def measureText(self, text, style='body', condensed=False):
@@ -342,6 +352,7 @@ class ThemeTokens(QObject):
     tokens =Property('QVariantMap', lambda self: self._tokens, notify=changed)
     fontFamily = Property(str, lambda self: self._family, notify=changed)
     barFontFamily = Property(str, lambda self: self._bar_family, notify=changed)
+    monoFontFamily = Property(str, lambda self: self._mono_family, constant=True)
     dark = Property(bool, lambda self: self._dark, notify=changed)
     reducedMotion = Property(bool, lambda self: self._options['reducedMotion'], notify=changed)
     # the change of phase animated: chosen in the appearance and never with the system's reduced motion

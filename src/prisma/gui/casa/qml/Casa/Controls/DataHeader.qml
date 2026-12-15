@@ -21,6 +21,9 @@ Rectangle {
     property real dragY: 0
     property bool dragOutside: false
     property bool cancelled: false
+    // the edge of the column being widened, laid once for each turn of the events
+    property Item resizingEdge: null
+    Later { id: widthLater; onTriggered: if (header.resizingEdge) header.resizingEdge.apply() }
     readonly property real threshold: Qt.styleHints.startDragDistance
     readonly property real scrollEdge: Theme.space.XXL
     readonly property int firstFree: {
@@ -156,9 +159,10 @@ Rectangle {
                 // headings, whose coordinates are the table's own and move neither with the edge nor with the
                 // horizontal scroll; the width is where the pointer is less where the column starts, less where the
                 // pointer took the edge. From the press every time, so past a limit the column stops and, coming back,
-                // starts again from the right point. One width for each turn of the events (Qt.callLater); while
-                // dragged the rows keep their heights (DataTable.resizingColumn)
+                // starts again from the right point. One width for each turn of the events (the header's widthLater);
+                // while dragged the rows keep their heights (DataTable.resizingColumn)
                 MouseArea {
+                    id: edge
                     objectName: "columnEdge-" + heading.modelData.key
                     x: parent.width-5; width: 10; height: parent.height; cursorShape: Qt.SplitHCursor
                     property real grip: 0
@@ -172,7 +176,7 @@ Rectangle {
                         if (!pressed) return
                         wanted = mapToItem(headings, mouse.x, 0).x - grip - heading.x
                         moved = true
-                        Qt.callLater(apply)
+                        header.resizingEdge = edge; widthLater.ask()
                     }
                     onReleased: { apply(); columnKey = ""; header.table.resizingColumn = false }
                     onCanceled: { columnKey = ""; header.table.resizingColumn = false }

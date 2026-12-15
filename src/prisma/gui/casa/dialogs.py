@@ -16,6 +16,8 @@ def content_copy(value):
         return [content_copy(item) for item in value]
     if isinstance(value, tuple):
         return tuple(content_copy(item) for item in value)
+    if callable(value):         # an action's run: a method is not copied with its object
+        return value
     return deepcopy(value)
 
 
@@ -47,6 +49,9 @@ class DialogsController(QObject):
         if not key or key in self._factories or not callable(factory):
             raise ValueError('Invalid or duplicate dialog: ' + key)
         self._factories[key] = factory
+
+    def registered(self, key):
+        return key in self._factories
 
     @Slot(float, float)
     def set_bounds(self, width, height):

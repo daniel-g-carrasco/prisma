@@ -7,6 +7,7 @@ from PySide6.QtCore import (
     QAbstractProxyModel,
     QModelIndex,
     QObject,
+    QPersistentModelIndex,
     Signal,
     Slot,
 )
@@ -183,14 +184,18 @@ class TableProjection(QAbstractProxyModel):
         self._mapping = []
         self._connections = []
         self._columns_connection = None
+        self._sorting_indices = []
         self._source = None
         self._rows = 0
+        self._viewport_updates = False
         self._visible_first = 0
         self._visible_last = -1
 
     # A projection belongs to one virtualized view. Offscreen cells fetch fresh
     # data when reused; notifying their positional indices would make Quick
     # walk every row in a large source reset.
+    viewportUpdatesOnly = Property(bool, lambda self: self._viewport_updates,
+                                   lambda self, value: setattr(self, '_viewport_updates', value))
     firstVisibleRow = Property(int, lambda self: self._visible_first,
                                lambda self, value: setattr(self, '_visible_first', value))
     lastVisibleRow = Property(int, lambda self: self._visible_last,
@@ -229,10 +234,25 @@ class TableProjection(QAbstractProxyModel):
                 (model.rowsInserted, self._end_insert),
                 (model.rowsAboutToBeRemoved, self._begin_remove),
                 (model.rowsRemoved, self._end_remove),
+                (model.rowsAboutToBeMoved, self._begin_move),
+                (model.rowsMoved, self._end_move),
+                (model.layoutAboutToBeChanged, self._before_layout),
+                (model.layoutChanged, self._after_layout),
                 (model.dataChanged, self._data_changed),
             ]
             self._connections = [signal.connect(callback) for signal, callback in links]
         self.endResetModel()
+
+    def _before_layout(self):
+        self.layoutAboutToBeChanged.emit()
+        self._sorting_indices = [(index, QPersistentModelIndex(self.mapToSource(index)))
+                                 for index in self.persistentIndexList()]
+
+    def _after_layout(self):
+        self.changePersistentIndexList([old for old, _ in self._sorting_indices],
+                                       [self.mapFromSource(QModelIndex(new)) for _, new in self._sorting_indices])
+        self._sorting_indices.clear()
+        self.layoutChanged.emit()
 
     def _refresh_rows(self):
         # This projection exposes positional cells, not source persistent
@@ -276,9 +296,47 @@ class TableProjection(QAbstractProxyModel):
         self._rows -= last-first+1
         self.endRemoveRows()
 
+    @Slot(QModelIndex, int, int, QModelIndex, int)
+    def _begin_move(self, source, first, last, destination, before):
+        self.beginMoveRows(QModelIndex(), first, last, QModelIndex(), before)
+
+    @Slot(QModelIndex, int, int, QModelIndex, int)
+    def _end_move(self, source, first, last, destination, before):
+        self.endMoveRows()
+
+    def _loaded_ranges(self, first, last):
+        if not self._viewport_updates or self._visible_last < self._visible_first:
+            return [(first, last)]
+        top, bottom = max(first, self._visible_first), min(last, self._visible_last)
+        if top == first and bottom == last:
+            return [(first, last)]
+        # A layout remaps delegates before Quick moves the viewport to the saved
+        # anchor. Those live cells still need role changes at their new positions.
+        rows = {index.row() for index in self.persistentIndexList()}
+        rows = {row for row in rows if first <= row <= last}
+        rows.update(range(top, bottom + 1))
+        spans = []
+        for row in sorted(rows):
+            if spans and row == spans[-1][1] + 1:
+                spans[-1] = (spans[-1][0], row)
+            else:
+                spans.append((row, row))
+        return spans
+
     def _data_changed(self, first, last, roles):
-        if self._mapping:
-            self.dataChanged.emit(self.index(first.row(), 0), self.index(last.row(), len(self._mapping)-1), roles)
+        spans = self._loaded_ranges(first.row(), last.row())
+        if not spans:
+            return
+        # The displayed columns can be reordered or hidden. Notify contiguous visible ranges.
+        start = None
+        for column, source in enumerate([*self._mapping, -1]):
+            if first.column() <= source <= last.column():
+                if start is None:
+                    start = column
+            elif start is not None:
+                for top, bottom in spans:
+                    self.dataChanged.emit(self.index(top, start), self.index(bottom, column-1), roles)
+                start = None
 
     def rowCount(self, parent=QModelIndex()):  # noqa: B008
         return self._rows if not parent.isValid() else 0
