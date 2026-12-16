@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import contextlib
+import hashlib
 import importlib.util
+import io
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "check_public.py"
@@ -45,3 +49,67 @@ class PublicSnapshot(unittest.TestCase):
             self.assertNotIn(secret, result.stdout)
             git("add", "note")
             self.assertEqual(scan().returncode, 0)
+
+
+def archive(name, payload):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(name, payload)
+    return buffer.getvalue()
+
+
+class PushTests(unittest.TestCase):
+    def test_reviewed_schema_line_does_not_exempt_other_uses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "terms"
+            path.write_text("demoKey\n12345", encoding="utf-8")
+            rules = checker.local_rules(path)
+            line = 'field = "demoKey"'
+            technical = {hashlib.sha256(line.encode()).hexdigest()}
+            self.assertFalse(checker.restricted(line, rules, technical))
+            self.assertTrue(checker.restricted(line + " # demoKey", rules, technical))
+            self.assertTrue(checker.restricted(line + "\nref12345", rules, technical))
+
+    def test_archive_limits_and_invalid_inputs(self):
+        for data in [b"broken", archive("file", b"0123456789")]:
+            with self.assertRaises((ValueError, zipfile.BadZipFile)):
+                list(checker.contents("source-snapshot.zip", data, budget=[5, 1]))
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_new_private_branch_checks_previous_nested_zip_and_redacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            rules = Path(tmp) / "rules"
+            marker = "demo" + "Sensitive"
+            rules.write_text(marker, encoding="utf-8")
+            repo.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.PIPE).decode().strip()
+
+            git("init")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.org")
+            git("remote", "add", "origin", "https://example.org/private")
+            item = repo / "snapshot"
+            item.write_bytes(archive("file", b"safe"))
+            git("add", "snapshot")
+            git("commit", "-m", "Safe base")
+            base = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", base)
+            item.write_bytes(archive("inner.zip", archive("patch.diff", marker.upper().encode())))
+            git("commit", "-am", "Add archive")
+            item.write_bytes(archive("file", b"safe"))
+            git("commit", "-am", "Clean tip")
+            with contextlib.chdir(repo), contextlib.redirect_stderr(io.StringIO()) as errors:
+                def check(tip, old):
+                    line = f"HEAD {tip} refs/heads/test {old}"
+                    return checker.pre_push("origin", [line], rules)
+
+                zeros = "0" * len(base)
+                self.assertEqual(check(base, zeros), 0)
+                self.assertEqual(check(zeros, base), 0)
+                for previous in [base, zeros]:
+                    self.assertEqual(check(git("rev-parse", "HEAD"), previous), 1)
+                self.assertNotIn(marker.lower(), errors.getvalue().lower())
+                self.assertIn("blob", errors.getvalue())

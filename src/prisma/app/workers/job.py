@@ -12,7 +12,7 @@ from ...core.compute.procmem import GIB
 
 WHERE = ("process", "thread")
 ON_CHANGE = ("restart", "discard", "finish")
-ENDS = ("done", "failed", "cancelled")      # how a job ends (Handle.state once it is over)
+ENDS = ("done", "failed", "cancelled", "unspecified")      # how a job ends (Handle.state once it is over)
 PROGRESS_EVERY = 0.05           # seconds: a job that tells its progress more often is told on at this pace
 
 
@@ -171,9 +171,9 @@ class Handle:
         """Adopted jobs only."""
         self.center._adopted_progress(self, done, total, phase)
 
-    def end(self, state: str = "done") -> None:
-        """Adopted jobs only: the job is over, its row goes. `state`, one of ENDS, is how it ended: say "failed" or
-        "cancelled" when it did not do its work (Center.subscribe_ends)."""
+    def end(self, state: str = "unspecified") -> None:
+        """Adopted jobs only: the job is over, its row goes. `state`, one of ENDS, is how it ended: only explicit
+        "done" means success. Omit the state if the outcome is unknown (Center.subscribe_ends)."""
         self.center._adopted_end(self, state)
 
     def cancel(self) -> None:

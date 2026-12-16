@@ -61,11 +61,32 @@ class StatusBarTests(WorkbenchFixture, unittest.TestCase):
 
     def test_the_words_and_cancel_stand_on_one_baseline_in_the_bar_words(self):
         _jobs, window, _bar = self.bar([JOB], measure='area 12 m²')
-        lines = {name: baseline(self.find(window, name)) for name in WORDS}
+        # A tiling compositor can make the window too narrow for the optional time left.
+        words = [name for name in WORDS if name != 'statusProgressLeft' or self.shown(window, name)]
+        lines = {name: baseline(self.find(window, name)) for name in words}
         self.assertLess(max(lines.values()) - min(lines.values()), 0.01, lines)
         cancel, hint = self.find(window, 'statusProgressCancel'), self.find(window, 'statusHint')
+        controller = self.windows[-1][2]
+        for language, text in [('en', 'Cancel'), ('it', 'Annulla'), ('en', 'Cancel')]:
+            controller.settings.set_value('language', language)
+            self.assertEqual(cancel.property('text'), text, language)
         self.assertEqual(cancel.property('font').pixelSize(), hint.property('font').pixelSize(),
                          '«Cancel» in the size of the bar\'s words')
+
+    def test_a_wide_bar_fits_the_full_selection_beside_a_job(self):
+        _jobs, window, bar = self.bar([JOB])
+        window.resize(1500, 900)
+        until(lambda: bar.width() == 1500)
+        bar.setProperty('hint', 'Clic: seleziona · Tab: ciò che sta sotto · Esc: livello sopra · Canc: elimina')
+        label = self.find(window, 'statusMeasure')
+        words = 'perimetro 36,00 m  ·  area 80,0 m²  ·  6 moduli  ·  2,70 kWp'
+        bar.setProperty('measure', words)
+        until(lambda: label.property('text') == words)
+        gesture.pump(100)
+        self.assertFalse(label.property('truncated'))
+        self.assertFalse(self.find(window, 'statusHint').property('truncated'))
+        job = self.find(window, 'statusProgress')
+        self.assertLess(job.x() + job.width(), label.x())
 
     def test_short_file_and_worker_never_flash(self):
         jobs, window, bar = self.bar([])
@@ -144,7 +165,13 @@ class StatusBarTests(WorkbenchFixture, unittest.TestCase):
         bar.setProperty('measure', 'area 12 m²')
         bar.setProperty('noticeKind', 'done')
         gesture.pump(Motion.NORMAL)
-        self.assertEqual(positions(), before)
+        after = positions()
+        hint = after.pop('statusHint')
+        self.assertEqual(after, {k: v for k, v in before.items() if k != 'statusHint'})
+        mark = self.find(window, 'statusNoticeIcon')
+        self.assertEqual(mark.mapToScene(QPointF()).x(), before['statusHint'].x())
+        self.assertGreater(hint.x(), before['statusHint'].x() + mark.width())
+        self.assertEqual(hint.y(), before['statusHint'].y())
         measure = self.find(window, 'statusMeasure')
         spot = measure.mapToScene(QPointF())
         jobs.cancel(1)

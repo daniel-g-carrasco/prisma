@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The tree of a row's leaves and the pointer while the view is dragged (Daniel 28/11/2026 on Quotario's measure lines:
-«rametti corti», the stem from the exact point of the open arrow with some air under it and a short twig to each leaf;
+«rametti corti», the stem from the exact point of the open arrow without a gap and a short twig to each leaf;
 «quella croce con 4 frecce quando sto tenendo premuto», only while the view scrolls). Real Quick scene, offscreen."""
 import unittest
 from contextlib import contextmanager
@@ -54,8 +54,8 @@ class TableTreeTests(unittest.TestCase):
             self.assertAlmostEqual(stem.mapToItem(row, QPointF()).x() + s.root.property('treeLine') / 2, middle, delta=0.01)
             point = arrow.y() + (arrow.height() - 20) / 2 + 13.25          # the round end of the open arrow's point
             start = stem.mapToItem(row, QPointF()).y()
-            self.assertGreater(start, point + 2)                        # some air under the point
-            self.assertLess(start, point + 10)
+            self.assertAlmostEqual(start, point - stem.property('line') / 2, delta=0.01)
+            self.assertEqual(stem.property('ink'), arrow.childItems()[0].property('color'))
             self.assertAlmostEqual(start + stem.height(), row.height(), delta=0.01)
             self.assertTrue(child(row, 'treeRail').isVisible())
             # a leaf: the stem goes on, its twig to the middle of its text

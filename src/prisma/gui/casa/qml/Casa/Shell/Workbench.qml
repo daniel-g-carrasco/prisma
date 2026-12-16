@@ -641,8 +641,9 @@ T.ApplicationWindow {
                                         tipHost: sideLoader
                                         disabledReason: commandStates[sideLoader.face.command]?.note || ""
                                         mode: "icons"; width: sideTools.buttonExtent; height: width
-                                        text: sideLoader.face.label
-                                        iconName: commandStates[sideLoader.face.command]?.currentIcon || sideLoader.face.icon; faceTip: sideLoader.face.tip
+                                        readonly property string choice: phaseHeader.choice(sideLoader.face)
+                                        text: choice || sideLoader.face.label
+                                        iconName: commandStates[sideLoader.face.command]?.currentIcon || sideLoader.face.icon; faceTip: choice || sideLoader.face.tip
                                         busyTip: sideLoader.busyTip
                                         enabled: !busy && sideLoader.face.enabled && commandStates[sideLoader.face.command]?.enabled!==false
                                         active: phaseHeader.toolMatches(sideLoader.face.command) || commandStates[sideLoader.face.command]?.checked===true
@@ -909,16 +910,23 @@ T.ApplicationWindow {
         // alone is closed by its X or from the Panels menu, by its name. Before, the bottom button took the cards of
         // the right side too, and Project moved to the right answered to the left one.
         property var collapsedEdges: ({})
-        readonly property var homeCards: ({left:"project",bottom:"checks",right:"properties"})
+        function cardsAtEdge(zone) {
+            const r = revision
+            return panels.filter(p => p.opened && p.phaseAllowed && !p.floating && p.zone === zone)
+        }
+        function closedAtEdge(zone) {
+            const r = revision
+            const closed = panels.filter(p => p.phaseAllowed && !p.opened && p.zone === zone && shell.hasPanel(p.panelId))
+            const last = (collapsedEdges[zone] || []).map(id => closed.find(p => p.panelId === id)).filter(Boolean)
+            return last.length ? last : closed
+        }
         function toggleEdge(zone) {
-            const here=panels.filter(p=>p.opened && p.phaseAllowed && !p.floating && p.zone===zone)
-            if(here.length) { collapsedEdges[zone]=here.map(p=>p.panelId); here.forEach(p=>p.opened=false) }
+            const here = cardsAtEdge(zone)
+            if (here.length) { collapsedEdges[zone] = here.map(p => p.panelId); here.forEach(p => p.opened = false) }
             else {
-                // hidden by this button and not opened elsewhere since; when none is left, the side's own card
-                let back=(collapsedEdges[zone] || []).map(id=>panels.find(p=>p.panelId===id)).filter(p=>p && !p.opened && p.phaseAllowed)
-                if(!back.length) back=panels.filter(p=>p.panelId===homeCards[zone] && p.phaseAllowed && shell.hasPanel(p.panelId))
-                back.forEach(p=>{ if(p.zone!==zone) { unstack(p.panelId); p.zone=zone; settling=true; settleTimer.restart() } p.opened=true })
-                if(back.length===1) selectPanel(back[0].panelId)
+                const back = closedAtEdge(zone)
+                back.forEach(p => p.opened = true)
+                if (back.length === 1) selectPanel(back[0].panelId)
             }
             arrangementChanged()
         }
@@ -929,11 +937,8 @@ T.ApplicationWindow {
         }
         // What a side's button says: the cards there now, or the ones it would bring back
         function edgeCards(zone) {
-            const r=revision, shown=panels.filter(p=>p.opened && p.phaseAllowed && !p.floating && p.zone===zone)
-            if(shown.length) return {shown:true,titles:shown.map(p=>p.title)}
-            let back=(collapsedEdges[zone] || []).map(id=>panels.find(p=>p.panelId===id)).filter(p=>p && !p.opened && p.phaseAllowed)
-            if(!back.length) back=panels.filter(p=>p.panelId===homeCards[zone] && p.phaseAllowed && shell.hasPanel(p.panelId))
-            return {shown:false,titles:back.map(p=>p.title)}
+            const shown = cardsAtEdge(zone)
+            return {shown: !!shown.length, titles: (shown.length ? shown : closedAtEdge(zone)).map(p => p.title)}
         }
         function restore() {
             if(layoutUndo.running && previousLayout) { layoutUndo.stop(); put(previousLayout); previousLayout=null; shell.layoutRestored(true); return }
@@ -1103,20 +1108,20 @@ T.ApplicationWindow {
         Timer { id: settleTimer; interval: Theme.motion.CAREFUL; onTriggered: workspace.settling=false }
         DockPanel { id: project; objectName: "leftPanel"; panelId: "project"; zone: "left"; title: shell.panelTitle("project"); workspace: root.workspaceItem
             opened: shell.hasPanel("project")
-            Loader { anchors.fill: parent; source: shell.panelSource("project") } }
+            panelSource: shell.panelSource("project") }
         DockPanel { id: properties; objectName: "rightPanel"; panelId: "properties"; zone: "right"; title: shell.words.properties; workspace: root.workspaceItem
             opened: shell.hasPanel("properties")
-            Loader { anchors.fill: parent; source: shell.panelSource("properties") || "PropertiesPanel.qml" } }
+            panelSource: shell.panelSource("properties") || "PropertiesPanel.qml" }
         DockPanel { id: checks; objectName: "checksPanel"; panelId: "checks"; zone: "bottom"; title: shell.panelTitle("checks"); workspace: root.workspaceItem
             opened: shell.hasPanel("checks")
-            Loader { anchors.fill: parent; source: shell.panelSource("checks") } }
+            panelSource: shell.panelSource("checks") }
         Repeater { id: hostPanels; onItemAdded: (index, item) => item.phaseAllowed=root.onPage(item.panelId, root.phase); model: controller.panels.filter(p=>!["project","properties","checks"].includes(p.id))
             DockPanel { required property var modelData
                 objectName: "panel_"+modelData.id; panelId: modelData.id; title: modelData.title || ""
                 zone: modelData.zone || "right"; workspace: root.workspaceItem
                 // Meridiana R597, R564: the card's own «?» (services['help'] has its text), as the «Deliverables» card
                 helpKey: modelData.help || ""
-                Loader { anchors.fill: parent; source: modelData.source || "" }
+                panelSource: modelData.source || ""
             }
         }
         M.Surface {
@@ -1153,6 +1158,13 @@ T.ApplicationWindow {
                     property bool preloadFailed: false
                     property Component preloadComponent: null
                     function sizeForPreparation() {
+                        // Hidden toolbars normally keep their last layout. Resize
+                        // the first one with its page, so activating it need not
+                        // redraw every icon at the new device size.
+                        if (modelData.id === root.preloadFirst && !visited && !shown) {
+                            const row = phaseHeader.rowFor(modelData.id)
+                            if (row?.built) row.mode = phaseHeader.modeFor(modelData.id)
+                        }
                         const area = workspace.preparationArea(modelData.id)
                         heldWidth = area.width - 2 * pad
                         heldHeight = area.height - 2 * pad

@@ -137,8 +137,9 @@ class TipOfAControlOff(unittest.TestCase):
             from PySide6.QtCore import QObject
             off, hidden = root.findChild(QObject, 'offTip'), root.findChild(QObject, 'hiddenTip')
             off.setProperty('visible', True)
-            hidden.setProperty('visible', True)
             until(lambda: off.property('opened'))
+            hidden.setProperty('delay', 0)
+            hidden.setProperty('visible', True)
             for _ in range(20):
                 APP.processEvents()
             self.assertTrue(off.property('opened'), 'the tooltip of a control off stays open')

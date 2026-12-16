@@ -7,6 +7,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import _setup
+
 TESTS = Path(__file__).resolve().parents[1]
 
 PROBE = r'''
@@ -62,7 +64,8 @@ def placed(scale: str) -> dict:
 
 
 class ThumbCentredInTheAir(unittest.TestCase):
-    HAIR = 1    # the card's line (design.Line.HAIR), inside the margin at its outer side
+    design = _setup.shared("gui.casa.style.design")
+    HAIR = design.Line.HAIR
 
     def test_scale_two_the_same_air_on_both_sides(self):
         got = placed('2')
@@ -72,7 +75,13 @@ class ThumbCentredInTheAir(unittest.TestCase):
 
     def test_scale_one_on_whole_pixels(self):
         got = placed('1')
-        self.assertEqual((got['left'], got['thumb'], got['right']), (4, 4, 5))   # R704: 4 px of air at each side, plus the card line.
+        design = self.design
+        self.assertEqual(got['ratio'], 1)
+        self.assertEqual(got['thumb'], design.Space.XS)
+        self.assertEqual(got['left'] + got['thumb'] + got['right'], design.Layout.PAD)
+        # With an odd number of free pixels, keep the extra pixel on the content side.
+        air, extra = divmod(design.Layout.PAD - design.Space.XS - self.HAIR, 2)
+        self.assertEqual((got['left'], got['right'] - self.HAIR), (air + extra, air))
 
 
 if __name__ == '__main__':

@@ -16,13 +16,14 @@ Surface {
     property alias titleHeight: face.titleHeight
     property alias titleX: face.titleX
     property alias headTop: face.headTop
-    property alias bandHeight: face.bandHeight
     property alias bodyTop: face.bodyTop
     property alias bodyMargin: face.bodyMargin
     property alias bodyWidth: face.bodyWidth
     property alias bodyHeight: face.bodyHeight
     property alias flush: face.flush
     property alias subtitle: face.subtitle
+    property alias subtitleName: face.subtitleName
+    property alias subtitleColor: face.subtitleColor
     property alias headRows: face.headRows
     property alias footRows: face.footRows
     property alias tools: face.tools

@@ -1,39 +1,27 @@
 import QtQuick
 import Casa.Theme
 
-// R476, R21-F2: the one opening of everything that comes up over the window, a menu (Menu.qml) or a popup
-// (Popup.qml): a fade with a slide of a few pixels, ControlMetrics.menuReveal long with a soft end. The size is whole
-// from the first frame, which is drawn transparent: what the popup costs the first time (its entries laid out, the
-// shadow) is paid in that frame, which is not seen. The reveal moves with the frames shown, at most menuStepMax in
-// one: a slow frame slows it, it does not skip it. `item` is the popup's contentItem, whose window gives the frames.
+// Animate only the group's opacity. Qt's animation clock accounts for elapsed time
+// even when layout or a late frame takes more than one refresh interval.
 QtObject {
     id: root
-    property Item item: null
-    property int duration: ControlMetrics.menuReveal
-    // Qt can show a modal dimmer just before aboutToShow. A closed reveal must start clear.
-    property real reveal: 0
-    readonly property real shown: 1 - Math.pow(1 - reveal, 3)
-    readonly property real slide: -ControlMetrics.menuSlide * (1 - shown)
-    property bool waitingFrame: false
-    property bool revealing: false
-    property real lastFrame: 0
-    function start() { revealing = false; reveal = Theme.reducedMotion ? 1 : 0; waitingFrame = !Theme.reducedMotion }
-    function stop(at = 0) { waitingFrame = false; revealing = false; reveal = at }
+    property real shown: 0
+    property NumberAnimation fade: NumberAnimation {
+        target: root; property: "shown"
+        from: 0; to: 1
+        duration: Theme.motion.FAST
+        easing.type: Theme.motion.EASE
+    }
+    function start() {
+        stop()
+        if (Theme.reducedMotion) shown = 1
+        else fade.start()
+    }
+    function stop() { fade.stop(); shown = 0 }
     property Connections motion: Connections {
         target: Theme
         function onReducedMotionChanged() {
-            if (Theme.reducedMotion && (root.waitingFrame || root.revealing)) root.stop(1)
-        }
-    }
-    property Connections frames: Connections {
-        target: (root.waitingFrame || root.revealing) && root.item ? root.item.Window.window : null
-        function onFrameSwapped() {
-            const now = Date.now()
-            if (root.waitingFrame) { root.waitingFrame = false; root.revealing = true; root.lastFrame = now - 16 }
-            const step = Math.min((now - root.lastFrame) / root.duration, ControlMetrics.menuStepMax)
-            root.lastFrame = now
-            root.reveal = Math.min(1, root.reveal + Math.max(step, .02))
-            if (root.reveal >= 1) root.revealing = false
+            if (Theme.reducedMotion && root.fade.running) root.fade.complete()
         }
     }
 }

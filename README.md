@@ -27,7 +27,9 @@ Prisma is a desktop viewer in development for **Industry Foundation Classes (IFC
 
 ## Section box
 
-Choose **Section box** to clip all open models with one box. Drag a diamond handle to move its face. Choose **Rotate box**, select local X, Y or Z and drag horizontally in 1°, 5° or 15° steps. Hold Shift to turn freely, or enter an angle and choose **Apply**. **Align to face** uses a visible IFC face. **Undo section** restores the box before the last rotation, alignment or reset. **Reset section** restores the original box. Toggle **Section box** off for the full scene.
+Choose **Section box** and drag a diamond to move a face. **Rotate box** shows the local IFC axes. Drag a coloured ring, or choose X, Y or Z and drag horizontally. Select 1°, 5° or 15° steps, hold Shift for free rotation or enter a signed angle and press Enter. The dashed outline compares the two positions.
+
+**Align to edge or face** previews a cut before you click. For an edge, choose the fixed axis and the side to turn. For a face, choose a side or use the nearest one. **Orient only** keeps the centre fixed. **Place at point** moves the plane to the pick. **Invert** reverses the direction. Esc cancels the gesture. Ctrl+Z and Ctrl+Y undo and redo section changes, including handle drags and resets. Toggle the box off for the full scene.
 
 <p align="center">
   <img src="docs/images/section-box.png" alt="Prisma showing two slabs inside a rotated section box, with diamond handles on its faces" width="380">

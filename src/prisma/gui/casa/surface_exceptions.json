@@ -155,10 +155,6 @@
     "reason": "Atomic split-button skins and divider strokes.",
     "count": 2
   },
-  "Tabs.qml:radius: Theme.radius.CONTROL; color: Theme.colors.field }": {
-    "reason": "Atomic tab-strip background.",
-    "count": 1
-  },
   "TextArea.qml:background: Rectangle { visible: !root.bare; color: Theme.colors.field; radius: Theme.radius.CONTROL": {
     "reason": "Atomic input-field skin; the scrolling owner is the page Surface.",
     "count": 1

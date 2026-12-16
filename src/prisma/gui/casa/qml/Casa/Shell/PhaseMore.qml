@@ -44,7 +44,7 @@ Item {
                 readonly property string busyTip: !modelData.separator && typeof work !== "undefined" && work !== null
                     ? work.busyCommands[modelData.command] || "" : ""
                 entry: modelData.separator ? ({separator: true})
-                    : ({text: modelData.title, icon: commandStates[modelData.command]?.currentIcon || modelData.icon, keys: modelData.keys, tip: "",
+                    : ({text: commandStates[modelData.command]?.toolbarValue || modelData.title, icon: commandStates[modelData.command]?.currentIcon || modelData.icon, keys: modelData.keys, tip: "",
                         note: busyTip || commandStates[modelData.command]?.note || "",
                         checked: commandStates[modelData.command]?.checked === true,
                         enabled: !busyTip && modelData.enabled && commandStates[modelData.command]?.enabled !== false})

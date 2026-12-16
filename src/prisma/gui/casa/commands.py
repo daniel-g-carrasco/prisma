@@ -18,11 +18,37 @@ class Command(QObject):
     A switch that is on can always be turned off: `enabled=False` holds only for turning it on (Daniel 22/11/2026,
     Quotario's Edit lit and off together without a bill); the host turns it off when its condition falls."""
     changed = Signal()
+    toolbarValueChanged = Signal()
+    toolbarChoicesChanged = Signal()
+
+    @Property('QStringList', notify=toolbarChoicesChanged)
+    def toolbarChoices(self):
+        """Stable width samples for the choices of a plain button."""
+        return self._toolbar_choices
+
+    @toolbarChoices.setter
+    def toolbarChoices(self, choices):
+        if choices != self._toolbar_choices:
+            self._toolbar_choices = list(choices)
+            self.toolbarChoicesChanged.emit()
+
+    @Property(str, notify=toolbarValueChanged)
+    def toolbarValue(self):
+        """Current choice on a plain tool. Its catalogue entry and shortcut stay stable."""
+        return self._toolbar_value
+
+    @toolbarValue.setter
+    def toolbarValue(self, value):
+        if value != self._toolbar_value:
+            self._toolbar_value = value
+            self.toolbarValueChanged.emit()
 
     def __init__(self, id, text, shortcut='', enabled=True, checked=False, callback=None, *, icon='folder-open',
                  more=(), tip='', reason='', label='', icon_on='', icon_off='', counted=None, large=False):
         super().__init__()
         self._id, self._text, self._shortcut = id, text, shortcut
+        self._toolbar_value = ''
+        self._toolbar_choices = []
         self._label = label
         self._enabled, self._checked, self.callback = enabled, checked, callback
         self._tip, self._reason = tip, reason

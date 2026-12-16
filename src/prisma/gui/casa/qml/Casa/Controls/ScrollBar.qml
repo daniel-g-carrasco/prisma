@@ -15,7 +15,8 @@ T.ScrollBar {
         return false
     }
     readonly property bool wide: hovered || pressed
-    readonly property real thumbWidth: wide ? ControlMetrics.marginThumbHover : ControlMetrics.marginThumb
+    readonly property real thumbWidth: !wide ? ControlMetrics.marginThumb
+        : inMargin ? Math.min(ControlMetrics.marginThumbHover, ControlMetrics.cardMargin) : ControlMetrics.marginThumbHover
     property real _thumb: thumbWidth
     Behavior on _thumb { NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motion.FAST; easing.type: Theme.motion.EASE } }
     implicitWidth: orientation === Qt.Vertical ? (inMargin ? ControlMetrics.cardMargin : Theme.size.SCROLLBAR) : Theme.size.CONTROL

@@ -104,6 +104,37 @@ class MenuClickTests(WorkbenchFixture, unittest.TestCase):
     def entry(self, menu, text):
         return next(i for i in popup_items(menu) if i.property('text') == text and i.property('caption') is not None)
 
+    def test_menu_and_popup_fade_at_their_final_position(self):
+        _ctl, window = self.open()
+        page = named(window, 'menusPage')
+        for name in ('fixtureContext', 'fixtureListPopup'):
+            popup = owned(page, name)
+            for _ in range(2):
+                self.check_fade(popup)
+
+    def check_fade(self, popup):
+        popup.open()
+        self.assertEqual(popup.property('shown'), 0)
+        content, frame = popup.property('contentItem'), popup.property('background')
+        def geometry():
+            return [(item.mapToScene(QPointF()), item.size()) for item in (content, frame)]
+        initial = geometry()
+        frames = []
+        def record():
+            frames.append((popup.property('shown'), geometry()))
+        popup.shownChanged.connect(record)
+        try:
+            until(lambda: shown(lambda: popup))
+        finally:
+            popup.shownChanged.disconnect(record)
+        self.assertTrue(all(bounds == initial for _, bounds in frames))
+        values = [value for value, _ in frames]
+        self.assertEqual(values, sorted(values))
+        self.assertEqual(geometry(), initial)
+        self.assertEqual(popup.property('opacity'), 1)
+        popup.close()
+        self.assertFalse(popup.property('visible'))
+
     def test_alt_menu_entry_click_runs_and_closes(self):
         _ctl, window = self.open()
         window.setProperty('menuOpen', True)

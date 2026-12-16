@@ -186,7 +186,12 @@ class TableState(QObject):
         self.restore_view(saved)
 
     def _removing(self, parent, first, last):
-        removed = {self.model.rowKey(i) for i in range(first, last+1)}
+        # Only identities held by this view can need a replacement. Asking for every
+        # outgoing key also materializes rows in a lazy model, even far below the viewport.
+        held = {self._anchor, self._current, self._lead, *self._selected}
+        removed = {key for key in held if key and first <= self.model.rowForKey(key) <= last}
+        if not removed:
+            return
         mother = self.model.rowKey(first-1) or self.model.rowKey(last+1)
         if self._anchor in removed:
             self._anchor = mother

@@ -33,7 +33,7 @@ Column {
                     const outline = field.outline
                     const hint = field.labelHint(formMetrics.font)
                     hint.minimum = field.editorMinimum(formMetrics.font)
-                    hint.measured = !["check", "action", "note", "heading"].includes(outline.kind) && !outline.inlineWith
+                    hint.measured = !["check", "action", "note", "heading", "growing"].includes(outline.kind) && !outline.inlineWith
                     hints[outline.id] = hint
                 }
                 return hints

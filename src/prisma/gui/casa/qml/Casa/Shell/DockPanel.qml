@@ -5,6 +5,15 @@ import Casa.Controls as M
 M.Card {
     id: panel
     property string panelId
+    // The loaded body can supply components, never bindings to the card's item lists.
+    property url panelSource
+    Loader { id: pageBody; anchors.fill: parent; source: panel.panelSource }
+    headRows: Loader {
+        width: parent.width
+        sourceComponent: pageBody.item?.panelHead ?? null
+    }
+    footRows: Loader { sourceComponent: pageBody.item?.panelFoot ?? null }
+    job: pageBody.item?.panelJob ?? null
     property string zone
     property bool opened: true
     property bool phaseAllowed: true

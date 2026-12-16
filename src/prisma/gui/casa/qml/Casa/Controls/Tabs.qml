@@ -2,14 +2,12 @@ import QtQuick
 import QtQuick.Layouts
 import Casa.Theme
 Segments {
+    readonly property bool inCardHead: parent?.cardHead === true
+    x: inCardHead ? Math.round((parent.width - width) / 2) : 0
+    width: inCardHead ? Math.min(implicitWidth, parent.width) : implicitWidth
     Layout.alignment: Qt.AlignHCenter
     Layout.maximumWidth: parent ? parent.width : implicitWidth
     dimDisabled: false
     segmentExtra: 0
-    padding: Theme.space.XS
-    leftPadding: Theme.space.XXS
-    rightPadding: Theme.space.XXS
-    implicitHeight: Theme.size.CHIP + 2*Theme.space.XS
-    background: Rectangle { y: Theme.space.XXS; height: parent.height-2*y
-        radius: Theme.radius.CONTROL; color: Theme.colors.field }
+    padding: ControlMetrics.inset
 }

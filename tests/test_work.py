@@ -5,6 +5,8 @@ import os
 import threading
 import time
 import unittest
+from io import BytesIO
+from unittest.mock import patch
 
 import _setup
 
@@ -39,26 +41,6 @@ def ignore_cancel(*, context):
 
 def large_result(*, context):
     return bytes(32 * 1024 * 1024)
-
-
-_decoding = threading.Event()
-_release_decoder = threading.Event()
-
-
-def decode_result(data):
-    _decoding.set()
-    if not _release_decoder.wait(10):
-        raise TimeoutError('fixture did not release the decoder')
-    return data
-
-
-class InTransit:
-    def __reduce__(self):
-        return decode_result, (bytes(32 * 1024 * 1024),)
-
-
-def result_in_transit(*, context):
-    return InTransit()
 
 
 def partial_results(*, context):
@@ -96,6 +78,35 @@ def pid_alive(pid):
         return state == 258
     finally:
         kernel.CloseHandle(handle)
+
+
+class WireTests(unittest.TestCase):
+    def test_rejects_foreign_and_malformed_data(self):
+        wire = _setup.shared("app.workers.wire")
+        unknown_record = b'{"$":"record","name":"unknown","value":null}'
+        for data in (
+            b"\x00\x00\x00\x05\x80\x05N.\x00",  # legacy pickle header and an inert value
+            wire.HEADER.pack(wire.MAGIC, wire.LIMIT, 8),
+            wire.dumps(("done", 1, b"data"))[:-1],
+            wire.dumps(("done",)),
+            wire.HEADER.pack(wire.MAGIC, len(unknown_record), len(unknown_record)) + unknown_record,
+        ):
+            with self.subTest(data=data), self.assertRaises(wire.WireError):
+                list(wire.frames(BytesIO(data).read, wire.EVENTS))
+
+    def test_round_trip_binary_and_typed_data(self):
+        wire = _setup.shared("app.workers.wire")
+        message = ("done", 1, {"$": ("two", bytes(range(256))), (1, 2): [-3.5, None]})
+        data = bytearray()
+
+        def write(part):
+            size = min(len(part), 7)
+            data.extend(part[:size])
+            return size
+
+        wire.Writer(write).send(message)
+        stream = BytesIO(data)
+        self.assertEqual(list(wire.frames(lambda n: stream.read(min(n, 5)), wire.EVENTS)), [message])
 
 
 class EndTests(unittest.TestCase):
@@ -144,7 +155,10 @@ class EndTests(unittest.TestCase):
         self.assertIn('synthetic failure', handle.error)
 
     def test_an_adopted_job_says_how_it_ended(self):
-        for arguments, state in (((), 'done'), (('failed',), 'failed'), (('cancelled',), 'cancelled')):
+        job = _setup.shared("app.workers.job")
+        default = 'unspecified' if 'unspecified' in job.ENDS else 'done'
+        cases = [((), default), *(((state,), state) for state in job.ENDS)]
+        for arguments, state in cases:
             with self.subTest(state=state):
                 self.told.clear()
                 handle = self.center.adopt('Export')
@@ -354,26 +368,37 @@ class CenterTests(unittest.TestCase):
         self.assertFalse(pid_alive(pid))
 
     def test_close_while_a_large_result_is_being_decoded(self):
-        _decoding.clear()
-        _release_decoder.clear()
-        self.addCleanup(_release_decoder.set)
-        handle = self.submit(result_in_transit)
-        self.assertTrue(_decoding.wait(10), 'reader must be decoding 32 MiB')
-        self.assertFalse(self.center.pump())
-        self.assertTrue(handle.busy)
-        pid = handle.pid
+        wire = _setup.shared("app.workers.wire")
+        decoding, release = threading.Event(), threading.Event()
+        frames = wire.frames
 
-        # Release the reader only once close has invalidated deliveries.
-        def release_after_close():
-            deadline = time.monotonic() + 10
-            while not self.center._closed and time.monotonic() < deadline:
-                _release_decoder.wait(.01)
-            _release_decoder.set()
+        def paused_frames(read, schema):
+            for message in frames(read, schema):
+                if message[0] == "done":
+                    decoding.set()
+                    if not release.wait(10):
+                        raise TimeoutError("fixture did not release the reader")
+                yield message
 
-        releaser = threading.Thread(target=release_after_close)
-        releaser.start()
-        self.center.close()
-        releaser.join()
+        self.addCleanup(release.set)
+        with patch.object(wire, "frames", paused_frames):
+            handle = self.submit(large_result)
+            self.assertTrue(decoding.wait(10), "reader must have decoded 32 MiB")
+            self.assertFalse(self.center.pump())
+            self.assertTrue(handle.busy)
+            pid = handle.pid
+
+            # Release the reader only once close has invalidated deliveries.
+            def release_after_close():
+                deadline = time.monotonic() + 10
+                while not self.center._closed and time.monotonic() < deadline:
+                    release.wait(.01)
+                release.set()
+
+            releaser = threading.Thread(target=release_after_close)
+            releaser.start()
+            self.center.close()
+            releaser.join()
         self.assertEqual(self.events, [])
         self.assertEqual(self.notifications, 0)
         self.assertFalse(pid_alive(pid))

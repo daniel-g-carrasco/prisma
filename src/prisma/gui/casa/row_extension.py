@@ -10,10 +10,60 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QFont, QTextLayout, QTextOption
+from PySide6.QtGui import QFont, QFontMetricsF, QTextLayout, QTextOption
 
 from .style.design import Motion
 from .surface import release_when_destroyed
+
+CELL_LINES = 14
+# Bound shaping and cache keys even for a single paragraph with no breaks.
+PREVIEW_CHARS = 8192
+
+
+def wrapped_preview(text, width, font, lines, *, words=False):
+    """Measure and paint the same prefix. QTextLine offsets are UTF-16, even in Python."""
+    width = max(1, width)
+    layout = QTextLayout(text.replace('\n', '\u2028'), font)
+    option = QTextOption()
+    option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+    layout.setTextOption(option)
+    layout.beginLayout()
+    height = 0
+    try:
+        for index in range(lines):
+            line = layout.createLine()
+            if not line.isValid():
+                return text, height
+            line.setLineWidth(width)
+            end = line.textStart() + line.textLength()
+            # QQuickText ignores the empty line after a terminal newline.
+            if index and not line.textLength():
+                return text, height
+            height += line.height()
+        if not layout.createLine().isValid():
+            return text, height
+        units = text.encode('utf-16-le')
+        if end == len(units) // 2:
+            return text, height
+        start = line.textStart()
+        metrics = QFontMetricsF(font)
+        while end > start:
+            tail = units[2*start:2*end].decode('utf-16-le').rstrip()
+            if metrics.horizontalAdvance(tail + '…') <= width:
+                break
+            end = layout.previousCursorPosition(end)
+        # Trim only the last line: blank lines before it are real positions
+        # in the editor. Moving the ellipsis to a full previous line can wrap it.
+        prefix = units[:2*start].decode('utf-16-le')
+        result = prefix + units[2*start:2*end].decode('utf-16-le').rstrip()
+        if words and result and not result[-1].isspace() and not text[len(result):len(result)+1].isspace():
+            # A single long token still gets a grapheme-safe cut.
+            split = result.rsplit(None, 1)
+            if len(split) == 2:
+                result = split[0]
+        return result + '…', height
+    finally:
+        layout.endLayout()
 
 
 class RowExtension(QObject):
@@ -28,6 +78,7 @@ class RowExtension(QObject):
         self.targets = {}
         self.starts = {}
         self.slow = False
+        self._growing = False
         self.animation = QVariantAnimation(self)
         self.animation.setDuration(Motion.FAST)
         self.animation.setEasingCurve(QEasingCurve.Type[Motion.EASE])
@@ -46,6 +97,11 @@ class RowExtension(QObject):
     @Slot('QVariantMap', 'QVariantMap', bool, float)
     def startTransition(self, starts, targets, reduced, cost):
         self.transition(starts, targets, reduced, cost)
+
+    @Slot('QVariantMap', 'QVariantMap')
+    def grow(self, starts, targets):
+        # Manual disclosure, unlike reflow, must not inherit a previous frame's cost.
+        self.transition(starts, targets, growing=True)
 
     @Slot()
     def invalidate(self):
@@ -67,11 +123,12 @@ class RowExtension(QObject):
         if changed:
             self.changed.emit()
 
-    def transition(self, starts, targets, reduced=False, cost_ms=0):
+    def transition(self, starts, targets, reduced=False, cost_ms=0, *, growing=False):
         self.animation.stop()
-        self.starts = {key: self.heights.get(key, value) for key, value in starts.items()}
+        self._growing = growing
+        self.starts = starts if growing else {key: self.heights.get(key, value) for key, value in starts.items()}
         self.targets = targets.copy()
-        if reduced or self.slow or cost_ms > 16 or self.starts == self.targets:
+        if reduced or (not growing and (self.slow or cost_ms > 16)) or self.starts == self.targets:
             self.finish()
         else:
             self.animation.start()
@@ -84,7 +141,7 @@ class RowExtension(QObject):
         start = time.perf_counter()
         self.heights = {k: self.starts.get(k, v) + (v-self.starts.get(k, v))*progress for k, v in self.targets.items()}
         self.changed.emit()
-        if (time.perf_counter()-start)*1000 > 16:
+        if not self._growing and (time.perf_counter()-start)*1000 > 16:
             self.slow = True
             self.finish()
 
@@ -101,30 +158,19 @@ class RowExtension(QObject):
             self.slow = True
             self.finish()
 
+    def _preview(self, text, width, font, dpr):
+        prefix = text[:PREVIEW_CHARS]
+        key = (prefix, font.toString(), dpr, round(width, 2))
+        if key not in self.natural:
+            if len(self.natural) >= 1024:
+                self.natural.clear()
+            self.natural[key] = wrapped_preview(prefix, width, font, CELL_LINES)
+        return self.natural[key]
+
+    @Slot(str, float, QFont, float, result=str)
+    def preview(self, text, width, font, dpr):
+        return self._preview(text, width, font, dpr)[0]
+
     @Slot(str, float, QFont, float, result=float)
     def measure(self, text, width, font, dpr):
-        key = (text, font.toString(), dpr, round(width, 2))
-        if key not in self.natural:
-            height = 0
-            # QQuickText does not lay out an extra empty paragraph after the
-            # final newline. Interior blank paragraphs still occupy one line.
-            paragraphs = text.split('\n')
-            if len(paragraphs) > 1 and not paragraphs[-1]:
-                paragraphs.pop()
-            for paragraph in paragraphs:
-                layout = QTextLayout(paragraph or ' ', font)
-                option = QTextOption()
-                option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-                layout.setTextOption(option)
-                layout.beginLayout()
-                while True:
-                    line = layout.createLine()
-                    if not line.isValid():
-                        break
-                    line.setLineWidth(max(1, width))
-                    height += line.height()
-                layout.endLayout()
-            if len(self.natural) > 4096:
-                self.natural.clear()
-            self.natural[key] = height + 8
-        return self.natural[key]
+        return self._preview(text, width, font, dpr)[1] + 8

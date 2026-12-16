@@ -21,6 +21,8 @@ import Casa.Theme
 WheelHandler {
     id: root
     property Flickable flickable: null
+    // A host can opt into diagnostics without installing a second wheel handler.
+    readonly property var trace: typeof scrollLog !== "undefined" ? scrollLog : null
     property bool touchpadOnly: false
     enabled: !touchpadOnly || ControlMetrics.touchpad
     orientation: ControlMetrics.touchpad && wheelClock && wheelClock.horizontal ? Qt.Horizontal : Qt.Vertical
@@ -122,6 +124,7 @@ WheelHandler {
         if (!scrolls || (delta < 0 && from <= top) || (delta > 0 && from >= end)) {
             const around = outer()
 
+            if (trace) trace.take(view, {phase: event.phase, delta: delta, from: from, how: around ? "outer" : "edge"})
             if (around) return around.take(event)
             if (scrolls) { stop(); kick(delta < 0 ? 1 : -1) }
             return scrolls
@@ -136,6 +139,8 @@ WheelHandler {
             view.contentY = to
         }
         if (update) sample(delta, across)
+        if (trace) trace.take(view, {phase: event.phase, delta: delta, from: from, to: to, speed: speed,
+                                     how: glide.running ? "glide" : "set", y: view.contentY})
         scrolled(to)
         return true
     }
@@ -160,6 +165,7 @@ WheelHandler {
                    && Math.abs(speed) >= ControlMetrics.coastMinimum) {
             vy = Math.sign(speed) * Math.min(ControlMetrics.flickMaximum, Math.abs(speed))
         }
+        if (trace) trace.coast(flickable, {moving: !!(vx || vy), v: vy, samples: _samples.length})
         speed = 0; _samples = []
         if (Theme.reducedMotion) return
         if (sideways && vx) startCoast(sidewaysCoast, vx, flickable.contentX, flickable.originX,
@@ -174,6 +180,7 @@ WheelHandler {
         if (!velocity || left < 1) return false
         animation.from = from; animation.to = to
         animation.duration = Math.round(1000 * 10 * Math.LN2 * Math.min(1 / k, left / Math.abs(velocity)))
+        if (trace) trace.coast(flickable, {from: from, to: to, ms: animation.duration})
         animation.start()
         return true
     }
@@ -195,11 +202,15 @@ WheelHandler {
     }
     function attach() {
         if (!flickable || touchpadOnly) return
-        flickable.boundsBehavior = Qt.binding(() => canRebound ? Flickable.DragAndOvershootBounds : Flickable.StopAtBounds)
-        flickable.boundsMovement = Flickable.FollowBoundsBehavior
+        // A wide table inside a scrolled panel must keep horizontal drags. Qt can otherwise
+        // hand the gesture to the outer Flickable. Only the panel may move past its bounds.
+        flickable.boundsBehavior = Qt.binding(() => canRebound ? Flickable.DragAndOvershootBounds
+            : sideways ? Flickable.DragOverBounds : Flickable.StopAtBounds)
+        flickable.boundsMovement = Qt.binding(() => canRebound ? Flickable.FollowBoundsBehavior : Flickable.StopAtBounds)
         flickable.rebound = rebound
         flickable.flickDeceleration = Qt.binding(() => ControlMetrics.flickDeceleration)
         flickable.maximumFlickVelocity = Qt.binding(() => Theme.reducedMotion ? 0 : ControlMetrics.flickMaximum)
+        if (trace) trace.watch(root, flickable)
         const content = flickable.contentItem
         const list = []
         for (let i = 0; i < content.transform.length; i++) list.push(content.transform[i])

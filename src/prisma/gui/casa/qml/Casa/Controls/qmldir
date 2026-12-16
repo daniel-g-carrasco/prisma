@@ -69,6 +69,7 @@ internal Scrolling Scrolling.qml
 internal Reveal Reveal.qml
 internal TreeBranch TreeBranch.qml
 Popup 1.0 Popup.qml
+internal PopupGuard PopupGuard.qml
 PointerShield 1.0 PointerShield.qml
 TextArea 1.0 TextArea.qml
 GrowingField 1.0 GrowingField.qml

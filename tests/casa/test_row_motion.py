@@ -72,6 +72,35 @@ class RowMotionTests(unittest.TestCase):
             self.assertEqual(twig().height(), s.root.property('rowHeight'))
             s.wait()
 
+    def test_arrow_and_twigs_follow_the_row_clock_in_both_directions(self):
+        with self.scene() as s:
+            s.root.toggleRequested.emit('e:1')
+            motion = s.root.property('extension').animation
+            motion.setCurrentTime(FAST // 2)
+            half = motion.currentValue()
+            self.assertAlmostEqual(half, 0.875)
+            last = find(s.cell(3, 0), 'treeBranch')
+            self.assertAlmostEqual(last.property('progress'), half)
+            self.assertAlmostEqual(last.property('revealed'), 0.625)
+            motion.setCurrentTime(80)
+            first = s.cell(2, 0)
+            self.assertTrue(first.height().is_integer())
+            self.assertEqual(first.y() + first.height(), s.cell(3, 0).y())
+            motion.setCurrentTime(6)
+            stem = find(s.cell(1, 0), 'treeBranch')
+            self.assertTrue(0 < stem.property('revealed') < 1)
+            self.assertEqual(find(s.cell(2, 0), 'treeBranch').property('revealed'), 0)
+            s.root.finishMotion()
+            s.wait()
+            s.root.toggleRequested.emit('e:1')
+            s.root.setProperty('closeProgress', half)
+            outgoing = find(find(s.root, 'closingRows'), 'treeBranch')
+            self.assertEqual(outgoing.property('revealed'), 0)
+            self.assertAlmostEqual(find(s.cell(1, 0), 'treeBranch').property('revealed'), 0.375)
+            s.root.finishMotion()
+            s.wait()
+            self.assertIsNone(find(s.cell(1, 0), 'treeBranch'))
+
     def test_an_opened_entry_grows_its_rows_and_ends_with_their_heights(self):
         with self.scene() as s:
             row_height = s.root.property('rowHeight')
@@ -252,7 +281,12 @@ class TreeMotionTests(unittest.TestCase):
                 self.assertEqual(self.rows(tree)['A1'].property('height'), tree.property('rowHeight'))
                 tree.toggle(0)
                 self.assertEqual(tree.property('liftFrom'), 1)
-                self.assertGreater(tree.property('liftHeight'), 0)
+                self.assertEqual(len(value(tree, 'departing')), 5)
+                tree.setProperty('unfold', 0.875)
+                rows = self.rows(tree)
+                self.assertAlmostEqual(rows['A1'].height(), tree.property('rowHeight') / 8, delta=0.5)
+                self.assertAlmostEqual(find(rows['A'], 'treeBranch').property('revealed'), 0.375)
+                self.assertEqual(find(rows['A1'], 'treeBranch').property('revealed'), 0)
                 # a key ends it
                 tree.forceActiveFocus()
                 QTest.keyClick(s.window, Qt.Key.Key_Down)

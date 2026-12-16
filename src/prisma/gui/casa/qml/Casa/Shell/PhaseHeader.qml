@@ -78,7 +78,15 @@ Item {
     // that can stand on the face, the button's own and the modes of its menu; a command run once, as «Remove all
     // measurements», and what a fixed button holds stay in the menu and never widen the button. They are measured in the
     // condensed face the button writes them in, as the plain buttons' (the split ones were measured in the wider one).
-    function faceWords(tool) { return [tool].concat(tool.fixed ? [] : tool.more.filter(t=>toolOf(t.command)!=="")).map(t=>t.label) }
+    function choice(tool) { return tool.more.length ? "" : commandStates[tool.command]?.toolbarValue || "" }
+    function faceWords(tool) {
+        if (!tool.more.length) {
+            // Reserve room once. A change of value must not remeasure every phase.
+            const samples = commandStates[tool.command]?.toolbarChoices
+            return samples?.length ? Array.from(samples) : [choice(tool) || tool.label]
+        }
+        return [tool].concat(tool.fixed ? [] : tool.more.filter(t=>toolOf(t.command)!=="")).map(t=>t.label)
+    }
     function commandWidth(tool, mode=barMode) {
         if(mode==="icons") return Theme.bar.ICON_WIDTH
         if(mode==="small") return smallSize
@@ -104,7 +112,7 @@ Item {
             if (named) {
                 const icon = tall ? Theme.bar.ICON.icons : Theme.icon.CONTROL
                 const word = Math.max(...faceWords(tool).map((name, i) => i === 0 && alias ? alias : name).map(w => Math.ceil(Theme.measureText(w, "secondary", true).width)))
-                width = Math.max(width, icon + Theme.bar.WORD_GAP + word + 2 * Theme.space.XS)
+                width = Math.max(width, icon + Theme.bar.WORD_GAP + word + 2 * pad)
             }
             if (!compact || !column || column.closed || tall || column.family !== family) {
                 column = {family, slots: [], face: 0, strip: 0, closed: false}
@@ -139,14 +147,14 @@ Item {
         const plans = barPlans[barMode]?.[phases[currentIndex]?.id] || []
         return plans.reduce((sum, p) => sum + p.width, 0) + Math.max(0, plans.length - 1) * separatorWidth
     }
-    readonly property real separatorWidth: Theme.line.HAIR + 2 * Theme.bar.GROUP_AIR
+    readonly property real separatorWidth: Theme.line.HAIR + 2 * M.ControlMetrics.inset
     readonly property var layoutNeeds: {
         const needs = {}
         for (const mode of Object.keys(barPlans)) {
             needs[mode] = {}
             for (const phase of phases) {
                 const groups = barPlans[mode][phase.id]
-                needs[mode][phase.id] = 2 * Theme.space.XS + Math.max(0, groups.length - 1) * separatorWidth
+                needs[mode][phase.id] = 2 * pad + Math.max(0, groups.length - 1) * separatorWidth
                     + groups.reduce((sum, group) => sum + group.width, 0)
             }
         }
@@ -318,11 +326,7 @@ Item {
             objectName: modelData.id + "Tab"
             x: header.tabX(index); y: header.rowHeight-height; width: header.tabWidth(index); height: header.metrics.tabHeight
             Rectangle {
-                // R502: the hover hugs the disc and the name as the open tab does, in the weight shown (a closed tab's
-                // name is lighter, so narrower than the width kept for it). R519 (Daniel 07/11/2026: «quando si
-                // trovano a sinistra della linguetta selezionata sembra che lascino un po' di spazio in più»): the disc
-                // and the name stand on the side of the open tab, the room the lighter name leaves on the far side, so
-                // the hover is Theme.space.XXS from the open tab whether it is at its left or at its right.
+                // The slot stays fixed across font-weight changes.
                 objectName: modelData.id + "TabHover"
                 x: content.x - header.pad + Theme.space.XXS; y: Theme.space.XXS; height: parent.height - 2*Theme.space.XXS
                 width: Math.min(parent.width, content.width + 2*header.pad) - 2*Theme.space.XXS
@@ -332,8 +336,7 @@ Item {
             }
             Row {
                 id: content
-                x: !header.fileOpen && phaseTab.index < header.currentIndex ? Math.max(header.pad, parent.width - width - header.pad) : header.pad
-                Behavior on x { NumberAnimation { duration: Theme.phaseMotion ? Theme.motion.FAST : 0; easing.type: Theme.motion.EASE } }
+                x: header.pad; width: parent.width - 2*header.pad
                 anchors.verticalCenter: parent.verticalCenter; spacing: header.nameGap(phaseTab.modelData)
                 Rectangle {
                     visible: phaseTab.modelData.number !== ""
@@ -431,7 +434,7 @@ Item {
                     Component.onCompleted: if (shownNow) built = true
                     onShownNowChanged: if (shownNow) built = true
                     M.PhaseFade { current: phaseGroups.shownNow; leaving: phaseGroups.modelData.id === header.leavingPhase }
-                    spacing: Theme.bar.GROUP_AIR
+                    spacing: M.ControlMetrics.inset
             Loader {
                 id: groupLoader
                 objectName: "phaseBar_" + phaseGroups.phaseId
@@ -440,7 +443,7 @@ Item {
                 active: phaseGroups.built || preparing
                 onLoaded: phaseGroups.built = true
                 sourceComponent: Row {
-                    spacing: Theme.bar.GROUP_AIR
+                    spacing: M.ControlMetrics.inset
             Repeater {
                 model: phaseGroups.phaseGroupsList
                 delegate: Row {
@@ -452,7 +455,7 @@ Item {
                         ?? header.planGroup(modelData, phaseGroups.mode)
                     visible: phaseGroups.mode !== "small" || index < phaseGroups.fitted
                              || header.pinnedGroup(modelData)
-                    spacing: Theme.bar.GROUP_AIR
+                    spacing: M.ControlMetrics.inset
                     Column {
                         spacing: Theme.space.XS
                         Item {
@@ -485,11 +488,12 @@ Item {
                                             objectName: "tool_" + toolLoader.modelData.command
                                             tipHost: toolLoader
                                             disabledReason: commandStates[toolLoader.face.command]?.note || ""
-                                            Accessible.name: toolLoader.face.title
+                                            readonly property string choice: header.choice(toolLoader.face)
+                                            Accessible.name: choice || toolLoader.face.title
                                             primary: toolLoader.modelData.primary
                                             large: !!toolLoader.modelData.large
-                                            text: toolLoader.slot.alias && toolLoader.face.command === toolLoader.modelData.command ? toolLoader.slot.alias : toolLoader.face.label; iconName: commandStates[toolLoader.face.command]?.currentIcon || toolLoader.face.icon
-                                            faceTip: toolLoader.face.tip; mode: toolLoader.slot.mode
+                                            text: toolLoader.slot.alias && toolLoader.face.command === toolLoader.modelData.command ? toolLoader.slot.alias : choice || toolLoader.face.label; iconName: commandStates[toolLoader.face.command]?.currentIcon || toolLoader.face.icon
+                                            faceTip: choice || toolLoader.face.tip; mode: toolLoader.slot.mode
                                             inlineLabel: toolLoader.slot.named
                                             busyTip: toolLoader.busyTip
                                             height: toolLoader.slot.tall ? phaseGroups.toolHeight : phaseGroups.buttonHeight

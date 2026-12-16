@@ -44,6 +44,39 @@ def query(root, expression):
 
 
 class PanelReboundTests(unittest.TestCase):
+    def test_drag_a_wide_table_inside_a_side_panel(self):
+        window, root, _engine, _component = scene("""
+import QtQuick
+import Casa.Controls as C
+C.PanelPage {
+    width: 360; height: 240
+    property alias rows: table.view
+    Item { height: 360 }
+    C.Table { id: table; width: 320; height: 160; selectOnPress: false
+        columns: [{key: "text", title: "Record", minWidth: 560}]
+        model: [{text: "First"}, {text: "Second"}]
+    }
+}
+""", {'theme': 'light', 'reducedMotion': True})
+        try:
+            rows = query(root, 'rows')
+            until(lambda: rows.property('contentWidth') > rows.width() > 0)
+            root.setProperty('contentY', query(root, 'flickable.contentHeight - flickable.height'))
+            _pointer.pump(100)
+            before = root.property('contentY')
+            start = rows.mapToScene(QPointF(rows.width() - 35, 18)).toPoint()
+            self.assertTrue(root.boundingRect().contains(start))
+            _pointer.press(window, start)
+            for i in range(1, 13):
+                end = start - QPointF(i * 12, 0).toPoint()
+                _pointer.move(window, end)
+                _pointer.pump(12)
+            _pointer.release(window, end)
+            until(lambda: rows.property('contentX') > 50)
+            self.assertEqual(root.property('contentY'), before)
+        finally:
+            window.close()
+
     def test_only_the_side_panel_rebounds_and_reduced_motion_disables_it(self):
         for reduced in (False, True):
             with self.subTest(reduced=reduced):

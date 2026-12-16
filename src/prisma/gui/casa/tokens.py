@@ -7,6 +7,8 @@ Eight-digit CSS colours are converted to QColor's alpha-first order at this boun
 from __future__ import annotations
 
 import gettext
+import html
+import math
 import re
 import sys
 from pathlib import Path
@@ -22,6 +24,7 @@ from PySide6.QtGui import (
 )
 
 from . import translator
+from .row_extension import wrapped_preview
 from .style import design, icons, theme_colors
 from .style.theme import FONTS, SystemAccent, _font_families, mono_font_family
 
@@ -251,37 +254,65 @@ class ThemeTokens(QObject):
         return {'top': lines[0].top() if lines else 0.0, 'bottom': lines[-1].bottom() if lines else 0.0,
                     'firstBottom': lines[0].bottom() if lines else 0.0}
 
-    @Slot(str, result='QVariantMap')
-    def tooltipLayout(self, text):
-        """The Widgets' rich tooltip and QTextDocument metrics, only when its text changes; the same text in the
-        same colours is laid out once (1.100 layouts entering Plant, 06/11/2026)."""
-        key = (text, self._colors['text'], self._colors['card'])
+    @Slot(str, float, float, str, result='QVariantMap')
+    def tooltipLayout(self, text, room_width, room_height, heading):
+        from .style.popups import TIP_WIDTH
+        width = max(1, min(TIP_WIDTH, int(room_width)))
+        height = max(1, int(room_height))
+        key = (text, heading, width, height, self._colors['text'], self._colors['card'])
         kept = getattr(self, '_tooltip_layouts', None)
         if kept is None:
             kept = self._tooltip_layouts = {}
-        found = kept.get(key)
-        if found is None:
-            if len(kept) > 4096:
+        if key not in kept:
+            if len(kept) >= 512:
                 kept.clear()
-            found = kept[key] = self._tooltip_layout(text)
-        return dict(found)
+            kept[key] = self._tooltip_layout(text, heading, width, height)
+        return dict(kept[key])
 
-    def _tooltip_layout(self, text):
-        import math
-
-        from .style.popups import TIP_WIDTH, tip_html
-        # R615: the theme's text on the menus' ground (`tooltip_bg` is that ground, see-through: the softer inks are
-        # mixed with it opaque)
-        rich = tip_html(text, self._colors['text'], self._colors['card'])
+    def _tooltip_layout(self, text, heading, width, height):
+        from .style.popups import tip_html
         font = QFont(self._family)
         font.setPixelSize(self._text['body']['size'])
         document = QTextDocument()
         document.setDefaultFont(font)
         document.setDocumentMargin(0)
+        across, down = 2 * design.Space.M, 2 * design.Space.S
+        room = max(1, width - across)
+        document.setTextWidth(room)
+
+        def rich_lines(value):
+            return html.escape(value).replace('\n', '<br/>')
+
+        # Reserve the complete heading before budgeting body lines. Keep normal
+        # command tips (including shortcuts and rich text) as the theme made them.
+        head = ''
+        available = height - down
+        if heading:
+            head = '<b>' + rich_lines(heading) + '</b>'
+            document.setHtml(head)
+            available -= math.ceil(document.size().height())
+            if text:
+                head += '<br/>'
+        rich = tip_html(text, self._colors['text'], self._colors['card']) if text else ''
         document.setHtml(rich)
-        width = min(TIP_WIDTH, math.ceil(document.idealWidth()) + 2 * design.Space.M)
-        document.setTextWidth(max(1, width - 2 * design.Space.M))
-        return {'html': rich, 'width': width, 'height': math.ceil(document.size().height()) + 2 * design.Space.S}
+        lines = min(12, int(available / QFontMetricsF(font).lineSpacing()))
+        if rich and (document.size().height() > available or document.lineCount() > lines):
+            plain = document.toPlainText()
+            # Fallback fonts (e.g. emoji) can be taller than a line of body text.
+            while lines > 0:
+                body, _ = wrapped_preview(plain, room, font, lines, words=True)
+                rich = rich_lines(body)
+                document.setHtml(rich)
+                if document.size().height() <= available and document.lineCount() <= lines:
+                    break
+                lines -= 1
+            else:
+                rich = ''
+        if head:
+            rich = head + rich
+            document.setHtml(rich)
+        return {'html': rich, 'width': min(width, math.ceil(document.idealWidth()) + across),
+                'height': min(height, math.ceil(document.size().height()) + down)}
 
     @Slot(str, str, result='QVariantMap')
     def countPill(self, level, text):

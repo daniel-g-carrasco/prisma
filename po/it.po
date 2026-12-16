@@ -32,14 +32,11 @@ msgstr "Ripristina sezione"
 msgid "Rotate box"
 msgstr "Ruota riquadro"
 
-msgid "Align to face"
-msgstr "Allinea alla faccia"
+msgid "Align to edge or face"
+msgstr "Allinea a spigolo o faccia"
 
-msgid "Drag horizontally around the local axis. Hold Shift for free rotation."
-msgstr "Trascina in orizzontale per ruotare sull’asse locale. Tieni premuto Maiusc per la rotazione libera."
-
-msgid "Click an IFC face to align the section box"
-msgstr "Fai clic su una faccia IFC per allineare il riquadro di sezione"
+msgid "Drag a ring or choose X, Y or Z and drag horizontally. Hold Shift to rotate freely."
+msgstr "Trascina un anello o scegli X, Y o Z e trascina in orizzontale. Tieni premuto Maiusc per ruotare liberamente."
 
 msgid "Properties"
 msgstr "Proprietà"
@@ -100,3 +97,27 @@ msgstr "{title}: il lavoro chiedeva più memoria del consentito ({limit}) ed è 
 
 msgid "{title} stopped with an error: {error}"
 msgstr "{title}: il lavoro si è fermato per un errore ({error})"
+
+msgid "Face"
+msgstr "Faccia"
+
+msgid "Edge"
+msgstr "Spigolo"
+
+msgid "Side"
+msgstr "Lato"
+
+msgid "Axis"
+msgstr "Asse"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Invert"
+msgstr "Inverti"
+
+msgid "Orient only"
+msgstr "Solo orienta"
+
+msgid "Place at point"
+msgstr "Appoggia al punto"

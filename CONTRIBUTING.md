@@ -27,12 +27,12 @@ Add `--language it` to launch the Italian interface. Use `python -m prisma --hel
 ## Enable IFC opening
 
 The current engine wheel is built locally from the Meridiana development Git tree at
-`afc26b29d9e2625e1bf9a7efcbcd25d2c3b1e028`. You need access to a checkout containing that commit or a wheel built from it.
+`cdb731c67139784b025b841d81315b64ed95e0c1`. You need access to a checkout containing that commit or a wheel built from it.
 From the activated Prisma environment, pass that checkout to the builder and install the result.
 
 ```sh
 python tools/build_ifc_engine.py ../meridiana
-python -m pip install ./dist/meridiana_ifc-0.2.0+afc26b29-py3-none-any.whl
+python -m pip install ./dist/meridiana_ifc-0.2.0+cdb731c6-py3-none-any.whl
 python -m prisma
 ```
 

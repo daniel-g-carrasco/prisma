@@ -119,6 +119,7 @@ class CoreTests(unittest.TestCase):
             return header + f'QtObject {{ property var instance: C.{name} }}'
         extras = {
             'PreviewTools': 'preview: C.PagedPreview {}',
+            'PopupGuard': 'popup: T.Popup {} layer: Item {}',
             # the kit's own menu on a page (Meridiana 11/12/2026: a Basic menu's type refused it)
             'PagedPreview': 'pageMenu: C.Menu {}',
             'TextMenu': 'actions: C.TextActions {}',
@@ -130,6 +131,7 @@ class CoreTests(unittest.TestCase):
             'HelpBubble': 'entry: ({text: "Fixture", source: "", manual: ""})',
             'ModalVeil': 'progress: 0.5',
             'TreeBranch': 'height: 33; twig: true; last: false; ink: Theme.colors.text',
+            'CellText': 'viewport: Item { width: 500; height: 300 }',
             'DataHeader': 'table: DataTable { width: 500; height: 300 }',
             'DataCell': 'row: 0; column: 0; display: "Fixture"; decor: 0; table: DataTable { width: 500; height: 300 }',
         }

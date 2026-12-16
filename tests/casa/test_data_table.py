@@ -352,6 +352,45 @@ C.List { width: 240; height: 120; model: Array.from({length: 40}, (_, i) => "Row
         self.assertEqual(saved['columns'][1]['preferred'], 700)
         self.assertGreaterEqual(c.layout(300, 16)[1]['width'], 200)
 
+    def test_numeric_cells_fit_after_a_change(self):
+        with self.scene() as s:
+            value = '-1.234.567.890,12'
+            original = s.model.data
+            index = s.model.index(0, 2)
+            with patch.object(s.model, 'data', side_effect=lambda i, role=0:
+                              value if i == index and role == 0 else original(i, role)):
+                s.model.dataChanged.emit(index, index, [0])
+                s.wait()
+                label = s.cell(0, 2).property('textItem')
+                self.assertEqual(label.property('text'), value)
+                self.assertFalse(label.property('truncated'))
+                s.columns.resize('number0', 72)
+                s.wait()
+                self.assertFalse(label.property('truncated'))
+
+    def test_width_updates_keep_the_total_delegates(self):
+        with self.scene() as s:
+            s.root.setProperty('totals', {'number0': '123.45'})
+            s.wait()
+
+            def total():
+                pending = [s.root]
+                while pending:
+                    obj = pending.pop()
+                    if obj.property('text') == '123.45':
+                        return obj
+                    pending.extend(obj.childItems())
+                self.fail('Missing total')
+
+            label = total()
+            s.columns.set_natural_widths({'number0': 150})
+            s.wait()
+            self.assertIs(total(), label)
+            self.assertGreater(label.width(), 100)
+            s.root.setProperty('totals', {'number0': '-123.456.789.012.345.678,90'})
+            s.wait()
+            self.assertGreaterEqual(label.width(), label.implicitWidth())
+
     def test_only_flexible_text_columns_fill_spare_width(self):
         # Daniel 21/11/2026: in Quotario's price list the columns ended halfway, half the table empty on the right
         kit = self.kit()
@@ -533,6 +572,18 @@ C.List { width: 240; height: 120; model: Array.from({length: 40}, (_, i) => "Row
             self.assertEqual(state.anchorKey, 'e:599')
             self.assertEqual(state.capture_view()['expansions'], [])
             capture.assert_called_once()
+
+    def test_removal_only_reads_the_replacement_and_held_keys(self):
+        state = _setup.shared('gui.casa.table_state').TableState()
+        model = SyntheticModel()
+        state.bind_model(model)
+        model.toggle('e:0')
+        state.choose('e:0/m:299', 0)
+        state.set_anchor('e:0/m:150', 7)
+        with patch.object(model, 'rowKey', wraps=model.rowKey) as key:
+            model.toggle('e:0')
+            self.assertLessEqual(key.call_count, 2)
+        self.assertEqual((state.currentKey, state.anchorKey, state.selectedKeys), ('e:0', 'e:0', ['e:0']))
 
     def test_expand_300_and_reopen(self):
         self.kit()

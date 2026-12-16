@@ -24,7 +24,6 @@ Item {
         objectName: root.objectName + "Ground"; anchors.fill: parent; split: main.width; on: main.active; commandEnabled: main.enabled
         commandHovered: main.hovered; commandDown: main.down
         arrowHovered: arrow.hovered; arrowDown: arrow.down; menuOpen: root.menuShown }
-    TapHandler { enabled: arrow.enabled; acceptedButtons: Qt.RightButton; onTapped: arrow.openMenu() }
     ToolButton { id: main; width: parent.width - arrow.width; height: parent.height
         objectName: root.objectName + "Command"
         compact: root.compact
@@ -37,6 +36,7 @@ Item {
         enabled: ground.menuAvailable
         hoverEnabled: enabled
         onEnabledChanged: if (!enabled && root.menuShown && root.menu.opener === arrow) root.menu.close()
+        tip: root.tip
         Accessible.name: root.text
         background: Item {}
         contentItem: Item { Arrow { anchors.fill: parent; active: arrow.hovered || arrow.down || root.menuShown } }     // R592

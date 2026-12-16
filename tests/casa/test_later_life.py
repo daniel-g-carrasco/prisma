@@ -25,14 +25,21 @@ GONE = ('invalid context', 'is not a function', 'TypeError', 'ReferenceError', '
 POPUPS = '''import QtQuick; import Casa.Controls as C
 Item { id: r; width: 900; height: 700
   property int ran: 0
+  property bool pendingClose: false
   Flickable { id: flick; width: 300; height: 200; contentHeight: 900 }
   Component { id: popup; C.Popup { objectName: "dying"; width: 160; height: 80; contentItem: C.Label { text: "Synthetic" } } }
   Component { id: menu; C.Menu { objectName: "dying"; C.MenuItem { text: "Entry" } } }
   Component { id: dialog; C.Dialog { objectName: "dying"; title: "Window"; rejectText: "Close" } }
   Component { id: note; C.NotePopup { objectName: "dying"; title: "Note"; flicks: [flick]; onClosed: r.ran += 1 } }
   function churn() {
-    for (const maker of [popup, menu, dialog, note]) maker.createObject(r).open()
+    for (const maker of [popup, menu]) maker.createObject(r).open()
+    const modal = dialog.createObject(r)
+    modal.open()
+    modal.close()              // an open confirmation would immediately reject the note
+    const pending = note.createObject(r)
+    pending.open()
     flick.contentY = 40          // the note closes a turn later
+    r.pendingClose = pending.visible
   }
 }'''
 
@@ -103,6 +110,7 @@ class LaterLifeTests(WorkbenchFixture, unittest.TestCase):
 
     def test_popups_menus_windows_and_notes(self):
         root = self.churn(POPUPS)
+        self.assertTrue(root.property('pendingClose'))
         self.assertEqual(root.property('ran'), 0, 'the note was closed by nothing that came after it')
         self.assertEqual(self.gone(), [])
 

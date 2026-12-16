@@ -21,7 +21,7 @@ RowLayout {
         duration: Theme.reducedMotion ? 0 : Theme.motion.NORMAL; easing.type: Theme.motion.EASE }
     // the jobs' bridge (`work`, backend/work.py) is in every window; the gallery has none and words Cancel itself
     readonly property bool jobs: typeof work !== "undefined" && work !== null
-    property string cancelText: _casa_tokens.translate("Cancel")
+    property string cancelText: (jobs && work.texts?.cancel) || Theme.tr("Cancel")
     // the widest time left, in the words of the bridge (the gallery and the tests give their own)
     property string leftWidest: jobs ? work.texts.leftWidest || "" : ""
     // false inside a window that stops the job with its own «Cancel» (found by itself, see Component.onCompleted)

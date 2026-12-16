@@ -8,7 +8,6 @@ with it (processes.contain_children). After a job it waits for the next: a kind 
 from __future__ import annotations
 
 import os
-import pickle
 import sys
 import threading
 import time
@@ -78,7 +77,7 @@ def main(argv: list[str]) -> None:
         resources.give_back()
         ctx = Context(run_id, share, kept.setdefault(name, {}), out.send, stop=stop, memory=quota)
         try:
-            result = resolve(function)(pickle.loads(blob), ctx)
+            result = resolve(function)(wire.loads(blob), ctx)
             ctx.flush()
             end = ("done", run_id, result)
         except Cancelled:
@@ -100,7 +99,7 @@ def main(argv: list[str]) -> None:
         try:
             try:
                 out.send(end)
-            except (pickle.PicklingError, TypeError, AttributeError) as error:     # a result that cannot travel
+            except wire.WireError as error:     # a result that cannot travel
                 print(f"The result of the job {name} could not be sent", file=sys.stderr, flush=True)    # the log
                 out.send(("failed", run_id, f"{type(error).__name__}: {error}"))
         except OSError:
@@ -138,7 +137,7 @@ def main(argv: list[str]) -> None:
 
     threading.Thread(target=watch, name=resources.thread_name("work-memory"), daemon=True).start()
     out.send(("ready", os.getpid()))
-    for message in wire.frames(_reader(commands)):
+    for message in wire.frames(_reader(commands), wire.COMMANDS):
         word = message[0]
         if word == "quit":
             break

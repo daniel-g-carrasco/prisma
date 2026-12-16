@@ -32,13 +32,13 @@ ScrollPage {
     property string emptyText: "Not given"
     // design.Layout.PAGE (28 at the sides, 22 above and below): the theme gives QML its numbers, not this pair
     readonly property real sideMargin: compact || embedded ? 0 : Theme.space.XXL + Theme.space.XS
-    readonly property real topMargin: compact || embedded ? 0 : Theme.space.XXL - Theme.space.XXS
+    readonly property real topMargin: compact ? 0 : embedded ? ControlMetrics.inset : Theme.space.XXL - Theme.space.XXS
     readonly property real gap: Theme.space.XL
     readonly property real pad: embedded ? 0 : Theme.layout.TITLE_X
     readonly property real room: Math.max(0, pageWidth - 2 * sideMargin)
     readonly property int columns: !compact && room >= 2 * Theme.size.READING + gap ? 2 : 1
     readonly property real maxWidth: columns * Theme.size.READING + (columns - 1) * gap
-    readonly property real sheetWidth: embedded ? room : Math.min(maxWidth, room)
+    readonly property real sheetWidth: Math.min(maxWidth, room)
     readonly property real sheetX: sideMargin + (align === "center" ? Math.floor((room - sheetWidth) / 2) : 0)
     readonly property real tileWidth: (sheetWidth - (columns - 1) * gap) / columns
     // the height a group will take, in lines of text, to balance the columns: its title, its rows, the long values'
@@ -68,7 +68,7 @@ ScrollPage {
         return [groups.slice(0, best), groups.slice(best)]
     }
     objectName: "dataSheet"
-    leftMargin: 0; air: topMargin; airInside: true; spacing: 0
+    leftMargin: embedded ? ControlMetrics.inset : 0; rightMargin: leftMargin; air: topMargin; airInside: true; spacing: 0
     balanceLane: embedded
     Row {
         objectName: "dataSheetBody"

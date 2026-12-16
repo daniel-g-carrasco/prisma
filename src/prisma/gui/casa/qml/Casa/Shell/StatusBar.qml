@@ -29,7 +29,7 @@ Item {
     property alias noticeButtons: noticeRow.data
     property alias buttons: extraButtons.data
     // the room after the last button, to the window's side
-    property real endMargin: Theme.space.L
+    property real endMargin: Theme.layout.EDGE
     readonly property bool hintShown: statusHint.text !== "" || statusNoticeIcon.visible
         || statusSaveAs.visible || statusNoticeClose.visible || arrangeUndo.visible || noticeRow.visibleChildren.length > 0
     readonly property bool jobShown: statusProgress.visible
@@ -49,10 +49,20 @@ Item {
     FontMetrics { id: wordMetrics; font: statusHint.font }
     // Anchor each section to the window, never to the width of a transient sibling.
     readonly property real step: Theme.size.CONTROL + spacing
-    readonly property real panelStart: width - endMargin - step * (3 + extraButtons.children.length)
-    readonly property real measureWidth: Math.min(Theme.size.PLACEHOLDER, Math.floor(width / 7))
+    readonly property int panelCount: Number(statusPanelLeft.visible) + Number(statusPanelBottom.visible)
+                                      + Number(statusPanelRight.visible)
+    readonly property real panelStart: width - endMargin - step * panelCount
+        - extraButtons.width + (panelCount && !extraButtons.width ? spacing : 0)
+    readonly property real hintRoom: Math.max(Theme.size.PLACEHOLDER + Theme.size.CONTROL, Math.floor(width / 5))
+    readonly property real fullJob: Theme.size.READING + Theme.size.PROGRESS
+    readonly property real fullHint: Theme.size.READING + Theme.icon.CONTROL
+    // Spare room beside a full progress row belongs to the selection, even before the selection is made.
+    readonly property real measureWidth: Math.min(Theme.size.READING,
+        Math.max(Math.floor(width / 7), panelStart - Math.max(hintRoom, fullHint) - fullJob - 2 * Theme.space.L))
     readonly property real jobEnd: measureRule.x - spacing
-    readonly property real jobStart: Math.max(Theme.size.PLACEHOLDER + Theme.size.CONTROL, Math.floor(width / 5), jobEnd - Theme.size.READING - Theme.size.PROGRESS)
+    // Split the spare space without making the position depend on the words currently shown.
+    readonly property real jobStart: Math.max(hintRoom, jobEnd - fullJob,
+        Math.min(fullHint, jobEnd - 2 * Theme.size.PLACEHOLDER))
     readonly property real hintEnd: jobShown ? jobRule.x : measuresShown ? measureRule.x : buttonRule.x
     component Fade: NumberAnimation { duration: Theme.motion.FAST; easing.type: Theme.motion.EASE }
     component Divider: M.BarRule {
@@ -63,10 +73,10 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         visible: bar.noticeKind === "done" || bar.noticeKind.startsWith("error")
         name: bar.noticeKind.startsWith("error") ? "symbol:fail" : "symbol:ok"; dimDisabled: false
-        width: Theme.icon.CONTROL - 2; height: width; opacity: visible ? statusHint.opacity : 0
+        width: Theme.icon.CONTROL; height: width; opacity: visible ? statusHint.opacity : 0
         Behavior on opacity { Fade {} } }
     M.CopyLabel { id: statusHint; objectName: "statusHint"
-        x: statusNoticeIcon.x + statusNoticeIcon.width + Theme.space.XS
+        x: statusNoticeIcon.x + (statusNoticeIcon.visible ? statusNoticeIcon.width + Theme.space.XS : 0)
         y: bar.wordsLine - baselineOffset; text: bar.hint
         width: Math.max(0, (actions.width ? actions.x : bar.hintEnd) - x - bar.spacing)
         textStyle: "secondary"; elide: Text.ElideRight
@@ -112,23 +122,27 @@ Item {
         required property int position
         required property bool available
         x: bar.panelStart + position * bar.step; anchors.verticalCenter: parent.verticalCenter
-        width: Theme.size.CONTROL; enabled: available
+        width: Theme.size.CONTROL; enabled: available; active: seen
+        Accessible.checkable: true; Accessible.checked: seen
         visible: available || opacity > 0
         opacity: available ? 1 : 0; Behavior on opacity { Fade {} }
-        TapHandler { acceptedButtons: Qt.RightButton; onTapped: bar.panelMenu.open() }
+        contextActions: bar.panelMenu
     }
     PanelButton { id: statusPanelLeft; objectName: "statusPanelLeft"; position: 0
         available: !!bar.workspace && (bar.workspace.has("left") || bar.workspace.edgeCards("left").titles.length > 0)
         iconName: "panel-left"; tip: bar.workspace ? bar.shell.sideTip("left", bar.workspace.edgeCards("left")) : ""
         seen: !!bar.workspace && bar.workspace.has("left"); onClicked: bar.workspace.toggleEdge("left") }
-    PanelButton { id: statusPanelBottom; objectName: "statusPanelBottom"; position: 1
+    PanelButton { id: statusPanelBottom; objectName: "statusPanelBottom"; position: Number(statusPanelLeft.visible)
         available: !!bar.workspace && (bar.workspace.has("bottom") || bar.workspace.edgeCards("bottom").titles.length > 0)
         iconName: "panel-bottom"; tip: bar.workspace ? bar.shell.sideTip("bottom", bar.workspace.edgeCards("bottom")) : ""
         seen: !!bar.workspace && bar.workspace.has("bottom"); onClicked: bar.workspace.toggleEdge("bottom") }
-    PanelButton { id: statusPanelRight; objectName: "statusPanelRight"; position: 2
+    PanelButton { id: statusPanelRight; objectName: "statusPanelRight"; position: Number(statusPanelLeft.visible) + Number(statusPanelBottom.visible)
         available: !!bar.workspace && (bar.workspace.has("right") || bar.workspace.edgeCards("right").titles.length > 0)
         iconName: "panel-right"; tip: bar.workspace ? bar.shell.sideTip("right", bar.workspace.edgeCards("right")) : ""
         seen: !!bar.workspace && bar.workspace.has("right"); onClicked: bar.workspace.toggleEdge("right") }
     RowLayout { id: extraButtons; objectName: "statusButtons"; spacing: bar.spacing
-        x: bar.panelStart + 3 * bar.step; anchors.verticalCenter: parent.verticalCenter }
+        // The padlock precedes permanent actions. Keep those actions at the
+        // window edge even when the padlock's reserved place is empty.
+        anchors.right: parent.right; anchors.rightMargin: bar.endMargin
+        anchors.verticalCenter: parent.verticalCenter }
 }

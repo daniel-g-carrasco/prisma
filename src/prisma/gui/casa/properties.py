@@ -94,10 +94,11 @@ class PropertyModule(QObject):
     actionRequested = Signal(str)
     highlightRequested = Signal(int)
 
-    def __init__(self, sections=(), *, commit=None, translate=str, empty=None, parent=None):
+    def __init__(self, sections=(), *, commit=None, translate=str, empty=None, parent=None, begin_edit=None):
         super().__init__(parent)
         # with no section (nothing selected) the panel shows the empty state: {'title', 'description'} from the host
         self._empty = dict(empty or {})
+        self._begin_edit = begin_edit
         self._sections, self._fields, self._epoch = [], {}, 0
         self._forms, self._current_form = {}, ''
         self._commit, self._translate = commit, translate
@@ -159,12 +160,21 @@ class PropertyModule(QObject):
         self.sectionsChanged.emit()
         self.epochChanged.emit()
 
+    @Slot(int, result=bool)
+    def beginEdit(self, epoch):
+        # A placeholder row becomes real only after actual input, never on focus.
+        return epoch == self._epoch and bool(self._begin_edit and self._begin_edit())
+
     @Slot(str, 'QVariant', int, result=bool)
     def commit(self, key, value, epoch):
         if epoch != self._epoch or key not in self._fields or not callable(self._commit):
             return False
         if not self._commit(key, value):
             return False
+        # A synchronous document refresh may already have supplied the canonical
+        # value (e.g. a computed fallback for an empty field) or another selection.
+        if self._epoch != epoch:
+            return True
         field = self._fields[key]
         field.update(dict(field.data, value=value, display=str(value), mixed=False))
         return True

@@ -83,10 +83,12 @@ RowLayout {
         duration: Theme.motion.FAST; easing.type: Theme.motion.EASE
         onFinished: { bar.displayed = null; bar.held = null } }
     // the line of the first row's words: the status bar sets them on the line of its own (Shell/StatusBar.qml)
-    baselineOffset: first.y + first.baselineOffset
+    // Reading first.y here can force the same layout to run again as a job arrives.
+    // Pin the row at the top so its own baseline is already in bar coordinates.
+    baselineOffset: first.baselineOffset
 
     M.WorkRow { id: first; row: bar.held || bar.displayed || ({}); named: true; inline: true; Layout.fillWidth: true
-        Layout.alignment: Qt.AlignBaseline }
+        Layout.alignment: Qt.AlignTop }
     M.Pill {
         id: more
         objectName: "statusProgressMore"

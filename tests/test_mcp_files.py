@@ -101,9 +101,11 @@ class Folders(unittest.TestCase):
             token.Close()
             dacl = win32security.ACL()
             dacl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user)
+            # An elevated runner may create files owned by its group. The fixture
+            # requires both the current user as owner and a private read ACL.
             win32security.SetNamedSecurityInfo(str(path), win32security.SE_FILE_OBJECT,
-                win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
-                None, None, dacl, None)
+                win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION |
+                win32security.PROTECTED_DACL_SECURITY_INFORMATION, user, None, dacl, None)
         return path
 
     @unittest.skipIf(WINDOWS and not _mcp_client.PYWIN32, "the ACL check needs pywin32 on Windows")

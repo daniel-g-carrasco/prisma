@@ -61,15 +61,6 @@ Popup {
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
     onOpened: { _keepFocusAway = false; field.area.forceActiveFocus(); field.area.cursorPosition = field.area.length }
     onClosed: commit()
-    // a menu of the window that opens, also from the keys (Alt, Shift+F10): the note closes, its text kept; the text's
-    // own menu (it hangs from the field) does not count
-    property Connections menus: Connections {
-        target: root.opened ? ControlMetrics : null
-        function onMenuOpening(opener) {
-            for (let p = opener; p; p = p.parent) if (p === root.contentItem) return
-            root.closeLater.ask()
-        }
-    }
     // the closings a turn later, out of the signal that asked them: the note's own (Later), they go with it
     property Later closeLater: Later { onTriggered: root.close() }
     property Later awayLater: Later { onTriggered: root.closeAway() }

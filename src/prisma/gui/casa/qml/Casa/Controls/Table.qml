@@ -5,10 +5,11 @@ import Casa.Theme
 // r23-tabelle (F5): the one table of the Quick interface, in place of PlantTable (the strings of Impianto),
 // VirtualResultTable and CommonResultTable (the results) and the delegate of the comparison written in CommandDialogs.
 //
-// columns: [{key, title, unit, numeric, weight, minWidth, chars, wrap, sortable, sortKey}]
+// columns: [{key, title, unit, numeric, weight, minWidth, chars, wrap, sortable, sortKey, icon}]
 //   a column is at least `minWidth` px wide (or `chars` characters of the body text, 8 when neither is given) and takes
-//   its `weight` of the room left (1 when not given; 0: only its least width, a short number as the notes' N., Daniel
-//   27/11/2026); when the minimums do not fit, the table scrolls sideways and only the columns in
+//   its `weight` of the room left (1 when not given; 0: only its least width, as the kit's); `icon` names the row's
+//   field that holds an icon drawn before the cell's text (the sign of a check's level, R793); when the minimums do
+//   not fit, the table scrolls sideways and only the columns in
 //   view are made (the annual matrices of 366 days). A text too long ends with dots and is whole in the tooltip;
 //   `wrap: true` lets it go on more lines instead (the row grows with the cells in view).
 // model: a JS array of objects, or a live model (QAbstractListModel, ListModel: the columns' keys are its roles; it
@@ -73,8 +74,20 @@ Surface {
     readonly property color ground: variant === "view" ? Theme.colors.view : Theme.colors.card
     // a heading of one line when no column has a unit (the shortcuts): the line of the units would stand empty
     readonly property bool unitRow: columns.some(col => (col.unit || "") !== "")
+    // R793, the rows of the Checks: what a row shows at its right end under the pointer or chosen (its commands: the
+    // Loader that holds it says `rowData` and `rowIndex`), on the row's ground; the text under a row's cells, a function
+    // (row) -> text, "" for none (the row grows by it); the menu of a row in place of the copy menu, the row chosen and
+    // rowMenuRequested(index) said before it opens
+    property Component rowTools: null
+    property var detailOf: null
+    property var rowMenu: null
     signal rowActivated(int index)
     signal rowDoubleClicked(int index)
+    // a click on a row (after it is chosen), with its modifiers: activation also comes from the keys, this only by hand
+    signal rowTapped(int index, int modifiers)
+    signal rowMenuRequested(int index)
+    // a click in the view where there is no row (R663: the Checks let the check in hand go)
+    signal backgroundTapped()
     signal emptyTriggered()
     implicitWidth: Theme.size.READING
     implicitHeight: Theme.size.NAV * 8
@@ -254,12 +267,48 @@ Surface {
         x: root.columnLeft(column) - (headed ? rows.contentX : 0)
         width: root.columnWidth(column)
         visible: column < root.columns.length
-        leftPadding: Theme.space.M
+        // a column's `icon` stands before its text (RowExtras): the text after it
+        leftPadding: Theme.space.M + (column === root.signColumn && !headed ? Theme.icon.CONTROL + (text ? Theme.space.S : 0) : 0)
         rightPadding: Theme.space.M
         horizontalAlignment: spec.numeric ? Text.AlignRight : Text.AlignLeft
         wrapMode: spec.wrap ? Text.Wrap : Text.NoWrap
         elide: spec.wrap ? Text.ElideNone : Text.ElideRight
         HoverHandler { onHoveredChanged: if (hovered) root._tipCell = cellText; else if (root._tipCell === cellText) root._tipCell = null }
+    }
+
+    readonly property int signColumn: columns.findIndex(col => !!col.icon)
+    readonly property bool rowExtras: rowTools !== null || typeof detailOf === "function" || signColumn >= 0
+    Component { id: rowExtrasMaker; RowExtras {} }
+    component RowExtras: Item {
+        id: extra
+        required property Item row
+        width: row ? row.width : 0
+        height: row ? row.height : 0
+        readonly property var rowData: row ? row.rowData : null
+        readonly property int source: row ? row.source : -1
+        readonly property real detailHeight: detailText.visible ? detailText.implicitHeight : 0
+        // the sign of the column's `icon`, before its text, on the line's middle
+        Icon { objectName: "rowIcon"; visible: root.signColumn >= 0 && !!extra.rowData && !!extra.rowData[root.columns[root.signColumn].icon]
+            name: visible ? extra.rowData[root.columns[root.signColumn].icon] : ""; dimDisabled: false
+            x: root.columnLeft(root.signColumn) + Theme.space.M; width: Theme.icon.CONTROL; height: Theme.icon.CONTROL
+            y: extra.row ? Math.round((extra.row.lineHeight - height) / 2) : 0 }
+        // the detail under the cells, from the second column's text to the reading width (the first holds the sign)
+        Label { id: detailText; objectName: "rowDetail"; visible: !!extra.row && extra.row.detail !== ""; text: extra.row ? extra.row.detail : ""
+            textStyle: "secondary"; wrapMode: Text.Wrap
+            x: root.columnLeft(Math.min(1, root.columns.length - 1)) + Theme.space.M
+            y: extra.row ? extra.row.lineHeight - Theme.space.XS : 0
+            width: Math.max(0, Math.min(root.available, Theme.size.READING * 1.5) - x - Theme.space.M) }
+        // the row's commands at its right end, inside the bar's lane, on the row's own ground
+        Rectangle { visible: tools.item !== null; color: extra.row ? extra.row.color : "transparent"
+            x: tools.x - Theme.space.S; y: tools.y; width: tools.width + Theme.space.S; height: tools.height }
+        Loader { id: tools
+            readonly property var rowData: extra.rowData
+            readonly property int rowIndex: extra.source
+            active: root.rowTools !== null && !!extra.rowData && !!extra.row && (extra.row.hovered || root.isSelected(extra.source))
+            sourceComponent: root.rowTools
+            x: Math.min(extra.width, root.available + rows.contentX) - width - Theme.space.XS
+            y: extra.row ? Math.round((extra.row.lineHeight - height) / 2) : 0
+        }
     }
 
     Rectangle { id: header; objectName: root.headerName; width: parent.width
@@ -292,23 +341,27 @@ Surface {
         flickableDirection: Flickable.AutoFlickIfNeeded
         boundsBehavior: Flickable.StopAtBounds
         delegate: Rectangle { id: row; required property int index; required property var model
-            C.ContextMenu.menu: valueMenu
+            C.ContextMenu.menu: root.rowMenu || valueMenu
             C.ContextMenu.onRequested: position => {
                 root.forceActiveFocus(Qt.PopupFocusReason)
+                if (root.rowMenu) { root.select(row.source); root.rowMenuRequested(row.source); return }
                 let column = 0
                 while (column + 1 < root.columns.length && root.columnLeft(column + 1) <= position.x) ++column
                 root.freezeCell(row.source, column)
             }
             readonly property int source: root.live ? index : root.order[index] === undefined ? -1 : root.order[index]
             readonly property var rowData: root.live ? model : source >= 0 ? root.rowsOf[source] : null
+            readonly property real lineHeight: Math.max(root.rowHeight, cells.tallest + Theme.space.S)
+            readonly property string detail: typeof root.detailOf === "function" && rowData ? root.detailOf(rowData) || "" : ""
             objectName: root.rowName ? root.rowName + source : ""
             width: root.contentWidth
-            height: Math.max(root.rowHeight, cells.tallest + Theme.space.S)
+            readonly property bool hovered: hover.hovered
+            height: lineHeight + (detail && extras ? extras.detailHeight + Theme.space.M : 0)
             color: ControlMetrics.rowFill(root.isSelected(source), hover.hovered, true)
             Accessible.role: Accessible.Row
             Accessible.selected: root.isSelected(source)
             Accessible.name: root.columns.map(col => root.cell(rowData, col)).join(", ")
-            Item { id: cells; anchors.fill: parent
+            Item { id: cells; width: parent.width; height: row.lineHeight
                 property real tallest: 0
                 function measure() {
                     let h = 0
@@ -335,10 +388,18 @@ Surface {
                     root.forceActiveFocus(Qt.MouseFocusReason)
                     if (root.selectOnPress) root.select(row.source, tap.point.modifiers)
                 }
-                onTapped: if (!root.selectOnPress) root.select(row.source, tap.point.modifiers)
+                onTapped: {
+                    if (!root.selectOnPress) root.select(row.source, tap.point.modifiers)
+                    root.rowTapped(row.source, tap.point.modifiers)
+                }
                 onDoubleTapped: root.rowDoubleClicked(row.source)
             }
+            // the sign, the detail and the commands of a row, made only in a table that has them: a table of 366 columns
+            // of figures has not one item more (test_tables: the items made stay under their ceiling)
+            property Item extras: null
+            Component.onCompleted: if (root.rowExtras) extras = rowExtrasMaker.createObject(row, {row: row})
         }
+        TapHandler { onTapped: point => { if (rows.indexAt(point.position.x + rows.contentX, point.position.y + rows.contentY) < 0) root.backgroundTapped() } }
         T.ScrollBar.vertical: ScrollBar { id: tableBar; fades: false }
         T.ScrollBar.horizontal: ScrollBar { id: wideBar; objectName: "tableHorizontalBar"; fades: false; z: 3 }
         // the horizontal bar's lane takes the ground of the band beside it (the totals', the heading's), as in the

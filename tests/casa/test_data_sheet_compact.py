@@ -4,7 +4,7 @@ tile or a narrow panel): one column, no group titles, no page margins, the value
 Theme.size.READING from it)."""
 import unittest
 
-import _setup  # noqa: F401
+import _setup
 from PySide6.QtCore import QPoint
 
 from . import _pointer as gesture
@@ -89,7 +89,11 @@ C.Card {
             self.assertEqual(title.mapToItem(card, 0, 0).x(), margin)
             self.assertEqual(card.width() - tile.mapToItem(card, tile.width(), 0).x(), margin)
             self.assertEqual(card.width() - title.mapToItem(card, title.width(), 0).x(), margin)
-            self.assertEqual(bar.mapToItem(card, 0, 0).x(), card.width() - margin)
+            # The reading column is capped. The scrollbar keeps its own lane at the sheet's edge.
+            self.assertEqual(bar.width(), sheet.property('lane'))
+            self.assertEqual(bar.mapToItem(sheet, 0, 0).x(), sheet.width() - bar.width())
+            self.assertLessEqual(tile.mapToItem(sheet, tile.width(), 0).x(),
+                                 bar.x() - _setup.shared('gui.casa.style.design').Layout.PAD)
             self.assertEqual(bar.mapToItem(card, bar.width(), 0).x(), card.width() - sheet.mapToItem(card, 0, 0).x())
             if bar.isVisible():
                 separator = next(child for child in items(sheet, 'dataRow')[1].parentItem().childItems()

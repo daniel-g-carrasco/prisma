@@ -128,6 +128,14 @@ class Workers(unittest.TestCase):
 
 
 class Pool(unittest.TestCase):
+    def test_idle_service_can_join_workers_before_exiting(self):
+        pool = mock.Mock(_broken=False, _max_workers=4)
+        with mock.patch.object(processes, "_POOL", pool), mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(processes.size_for(2), 4)
+            processes.shutdown(wait=True)
+            pool.shutdown.assert_called_once_with(wait=True, cancel_futures=True)
+            self.assertEqual(processes.size_for(2), 2)
+
     def maker(self):
         """A process that makes a pool of two workers on a copy of core/compute, and its workers' ids."""
         folder = Path(tempfile.mkdtemp(prefix="pool-"))

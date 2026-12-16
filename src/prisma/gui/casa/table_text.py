@@ -13,6 +13,7 @@ from PySide6.QtGui import (
 from PySide6.QtQuick import QQuickItem
 from shiboken6 import isValid
 
+from .row_extension import PREVIEW_CHARS
 from .surface import release_when_destroyed
 
 
@@ -96,10 +97,12 @@ class TableText(QObject):
 
     @Slot(str, result=str)
     def tooltip(self, text):
-        return '<span>' + html.escape(text).replace('\n', '<br/>') + '</span>'
+        return '<span>' + html.escape(text[:PREVIEW_CHARS]).replace('\n', '<br/>') + '</span>'
 
     @Slot(str, float, QFont, bool, float, float, bool, result=int)
     def hit(self, text, width, font, wrapped, x, y, numeric):
+        if y < 0:
+            return 0
         offset, top = 0, 0.0
         for paragraph in text.split('\n'):
             layout = QTextLayout(paragraph, font)

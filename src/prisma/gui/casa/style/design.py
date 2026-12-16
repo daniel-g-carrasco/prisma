@@ -237,7 +237,6 @@ class Bar:
     WORD_GAP = Space.XS         # between an icon and the word beside it
     STRIP = Space.L + Space.XXS                     # the strip of a button with a menu, every mode
     GAP = Space.XXS             # between two buttons of a group
-    GROUP_AIR = Space.M         # between a group and the line beside it
     LINE = Line.HAIR
 
     @classmethod
@@ -333,7 +332,7 @@ class Layout:
     GAP = Space.S       # between two cards, and from the bars above and below
     EDGE = Space.M      # from the window's sides
     FOOT = Space.XXS    # above and under the controls of the bar at the window's foot (its height: a control's and twice this)
-    PAD = Space.S       # inside a card, around its content
+    PAD = Space.S       # groups, command faces, titles, tabs and card contents
     TITLE_X = Space.L   # a card's title from its left edge
     PAGE = (Space.XXL + 4, Space.XXL - 2)   # a page's inside (the File page): 28 at the sides, 22 above and below
     # R578 (Daniel 11/11/2026: «alle pagine in File e nelle impostazioni ci deve essere un limite di larghezza

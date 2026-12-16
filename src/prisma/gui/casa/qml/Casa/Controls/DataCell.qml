@@ -23,12 +23,13 @@ Rectangle {
     // a row that comes grows from nought, its content in its place, uncovered from the top; the rows below the ones
     // that go are drawn where they were and come up (DataTable, rows that come and go)
     readonly property bool growing: row >= table.growFirst && row <= table.growLast
-    readonly property real restHeight: growing ? table.rowHeight : height
-    clip: growing
+    readonly property real restHeight: growing ? table.growTargets[table.growKeys[row - table.growFirst]] ?? table.rowHeight : height
+    clip: growing || table.wholeText
     transform: Translate { y: table.closeFrom >= 0 && cell.row >= table.closeFrom ? table.closeShift : 0 }
     // The expander: what is drawn and what is clicked come from one geometry (Daniel 27/11/2026: the areas «nei posti
     // giusti»). Its sensitive area is the arrow's box with the same margin on each side, as tall as the row; DataTable's
     // pointer asks onExpander() for the click and the hand, and a host that draws beside the arrow stops at expanderLeft.
+    readonly property bool folding: hasExpander && !expanded && row === table.closeFrom - 1 && table.closingBranch
     readonly property bool hasExpander: column === 0 && (kind === 1 || kind === 2)
     readonly property real expanderMargin: 3
     readonly property real expanderLeft: expander.x - expanderMargin
@@ -51,6 +52,20 @@ Rectangle {
     // the stem's axis: the open arrow's point, the middle of its box
     readonly property real stemX: expander.x + expander.width / 2
     readonly property real twigY: height / 2
+    property string clipboardIcon: ""
+    property real trailingAccessory: 0
+    readonly property real textEnd: width - trailingAccessory - table.trailingRoom(column, hasExpander)
+    Loader {
+        active: !cell.pooled && cell.column === table.clipboardColumn && cell.clipboardIcon !== ""
+        x: cell.textEnd + Theme.space.XS
+        y: cell.expanderMiddle - height / 2
+        width: ControlMetrics.clipboardSize; height: width
+        sourceComponent: Icon {
+            objectName: "clipboardMark"
+            name: cell.clipboardIcon
+            color: Theme.colors.accent
+        }
+    }
     readonly property var textItem: label
     readonly property string contentText: {
         if (pooled) return ""
@@ -73,18 +88,22 @@ Rectangle {
     Accessible.description: kind === 1 || kind === 2 ? (expanded ? "expanded" : "collapsed") : ""
     // the lighter bar along an open row and its leaves, where the selection's bar stands (which covers it)
     Rectangle { objectName: "treeRail"; x: table.frameThickness; width: 3; height: parent.height; color: table.treeRail
-        visible: cell.tree.leaf || cell.tree.opens }
+        visible: cell.tree.leaf || cell.tree.opens || cell.folding }
     Rectangle { x: table.frameThickness; width: 3; height: parent.height; color: Theme.colors.accent; visible: cell.selected && cell.column === 0 }
     Loader {
-        active: cell.tree.opens || cell.tree.leaf
+        active: cell.tree.opens || cell.tree.leaf || cell.folding
         x: cell.stemX - table.treeLine / 2
-        y: cell.tree.opens ? expander.y + (expander.height - ControlMetrics.chevronBox) / 2
-                            + ControlMetrics.chevronTip + Theme.space.S : 0
+        y: cell.tree.opens || cell.folding ? expander.y + ControlMetrics.branchTop(expander) : 0
         // Clip the final contour during growth, like the text. Do not bend it again on every frame.
         height: cell.restHeight - y
         sourceComponent: TreeBranch {
             id: contour
             twig: cell.tree.leaf
+            readonly property bool unfolding: table.growFirst >= 0
+                && (cell.growing || (cell.tree.opens && cell.row === table.growFirst - 1))
+            progress: cell.folding ? 1 - table.closeProgress : unfolding ? table.growProgress : 1
+            step: unfolding ? cell.row - table.growFirst + 1 : 0
+            steps: cell.folding ? table.closingRows.length + 1 : unfolding ? table.growKeys.length + 1 : 1
             // Keep the loaded contour while the neighbour is temporarily pooled. Do not fetch
             // a second copy of every row's decoration during a layout or model reset.
             last: false
@@ -107,8 +126,11 @@ Rectangle {
     // A status dot uses the arrow lane beside a command, even when the
     // command lives in the view overlay. Never intercept a click on the dot.
     property bool inlineStatus: false
+    readonly property var progress: action?.progress ?? null
+    // The software table caches its cells. Invalidate when the action becomes a ring or returns.
+    onProgressChanged: if (table?.software) table.redraw()
     function actionAt(x, y) {
-        return !inlineStatus && actionSlot.active && actionSlot.contains(Qt.point(x - actionSlot.x, y - actionSlot.y))
+        return !progress && !inlineStatus && actionSlot.active && actionSlot.contains(Qt.point(x - actionSlot.x, y - actionSlot.y))
     }
     function triggerAction(choice) {
         table.cellActionRequested(table.model.rowKey(row), metadata.key, choice)
@@ -124,7 +146,24 @@ Rectangle {
         width: cell.inlineStatus ? Math.min(ControlMetrics.viewArrow, available)
                : cell.action?.choices ? Math.min(available, command + ControlMetrics.viewArrow)
                : Math.min(available, ControlMetrics.rowButtonSide)
-        sourceComponent: cell.inlineStatus ? statusDot : cell.action?.choices ? splitAction : plainAction
+        sourceComponent: cell.inlineStatus ? statusDot : cell.progress ? progressRing
+                         : cell.action?.choices ? splitAction : plainAction
+    }
+    Component {
+        id: progressRing
+        Item {
+            BusyRing {
+                objectName: "rowProgress"
+                anchors.centerIn: parent
+                width: Math.min(parent.width, parent.height, Theme.icon.CONTROL + 2 * Theme.space.XS)
+                height: width
+                indeterminate: !cell.progress?.determinate
+                value: cell.progress?.fraction || 0
+                onStartAngleChanged: if (cell.table?.software) cell.table.redraw()
+                onValueChanged: if (cell.table?.software) cell.table.redraw()
+                onIndeterminateChanged: if (cell.table?.software) cell.table.redraw()
+            }
+        }
     }
     Component {
         id: statusDot
@@ -171,24 +210,32 @@ Rectangle {
     Text {
         id: label
         visible: !cell.action && !cell.inlineStatus
+                 && !(table.wholeText && table.editRow === cell.row && table.editColumn === cell.column)
         x: cell.lead
         y: table.wholeText ? 4 : (cell.restHeight - height)/2
-        width: Math.max(0, parent.width - x - 8 - (cell.column === 0 && (cell.kind === 1 || cell.kind === 2) ? 14 : 0))
+        readonly property real margins: x + cell.width - cell.textEnd
+        width: Math.max(0, cell.textEnd - x)
         height: table.wholeText ? parent.height-8 : implicitHeight
         font: table.font
         color: Theme.colors.text
         textFormat: Text.PlainText
         wrapMode: table.wholeText ? Text.Wrap : Text.NoWrap
         horizontalAlignment: cell.metadata.numeric ? Text.AlignRight : Text.AlignLeft
-        text: table.wholeText ? cell.contentText : table.elideText
+        // Keep the entire value available for native measurement even if
+        // the host supplies its own shortening function for prose.
+        text: table.wholeText ? table.previewText(cell.contentText, width)
+             : cell.metadata.numeric ? String(cell.display) : table.elideText
             ? table.cutText(String(cell.display), width, font, cell.metadata.elide) : String(cell.display).replace(/\s+/g, " ").trim()
-        elide: table.wholeText || table.elideText || cell.metadata.elide === "none" ? Text.ElideNone
+        readonly property real requiredWidth: !cell.pooled && cell.metadata.numeric && implicitWidth > width
+            ? implicitWidth + margins : 0
+        onRequiredWidthChanged: if (requiredWidth > 0) table.fitNumber(cell.metadata.key, requiredWidth)
+        elide: table.wholeText || (!cell.metadata.numeric && table.elideText) || cell.metadata.elide === "none" ? Text.ElideNone
                : cell.metadata.elide === "middle" ? Text.ElideMiddle : Text.ElideRight
     }
     Loader { id: expander; x: parent.width-20; width: 14; height: 14
         y: table.wholeText ? label.y + (table.fontLineHeight-height)/2 : (cell.restHeight-height)/2
         active: cell.hasExpander
-        sourceComponent: Chevron { open: cell.expanded; color: Theme.colors.text }
+        sourceComponent: Chevron { open: cell.expanded || cell.folding; color: table.treeInk }
     }
     // Plain-text spans are painted behind the unchanged Text. No user data is
     // ever interpreted as markup. Build them only while search is active.

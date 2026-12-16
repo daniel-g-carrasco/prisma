@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The processes of the jobs (study 48, chapter 3): started with subprocess, each with a thread that writes its
 commands, one that reads its messages and one that keeps its standard error for the log. The threads only move bytes
-and unpickle small messages: nothing is computed in the window's process. A stop is asked with grace and the process
+and decode messages: nothing is computed in the window's process. A stop is asked with grace and the process
 killed after GRACE_S; an idle process waits for the next job of its kind for the kind's keep_warm, then is told to go.
 The jobs `where="thread"` run here in a threading.Thread, with the same Context.
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 import heapq
 import itertools
 import os
-import pickle
 import queue
 import subprocess
 import sys
@@ -132,8 +131,13 @@ class Proc:
         flags = 0x08000000 if sys.platform == "win32" else 0                # CREATE_NO_WINDOW
         self.popen = Child(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       env=env, creationflags=flags)
-        self.threads = [threading.Thread(target=target, name=resources.thread_name(f"work-{what}-{self.popen.pid}"), daemon=True)
-                        for what, target in (("write", self._write), ("read", self._read), ("err", self._err))]
+
+        def pipe_thread(what, target):
+            return threading.Thread(target=target, name=resources.thread_name(f"work-{what}-{self.popen.pid}"), daemon=True)
+
+        self.stderr_thread = pipe_thread("err", self._err)
+        # EOF on stdout runs _ended immediately. Start its stderr dependency first.
+        self.threads = [pipe_thread("write", self._write), self.stderr_thread, pipe_thread("read", self._read)]
         for thread in self.threads:
             thread.start()
         self.started.set()
@@ -143,6 +147,7 @@ class Proc:
 
     def _write(self):
         stream = self.popen.stdin
+        writer = wire.Writer(stream.write)
         while True:
             message = self.outgoing.get()
             if message is None:
@@ -151,12 +156,12 @@ class Proc:
                 if message[0] == "request":
                     _, run, function, request, share, quota, family = message
                     try:
-                        blob = pickle.dumps(request, protocol=5)
-                    except Exception as error:  # noqa: BLE001 - custom reducers can raise any exception
+                        blob = wire.dumps(request)
+                    except wire.WireError as error:
                         self.runner._incoming(self, ("failed", run, f"{type(error).__name__}: {error}"))
                         continue
                     message = ("job", run, function, blob, share, quota, family)
-                stream.write(wire.frame(message))
+                writer.send(message)
                 stream.flush()
             except (OSError, ValueError) as error:      # the process has gone: its reader says how
                 self.write_error = str(error)
@@ -168,7 +173,7 @@ class Proc:
 
     def _read(self):
         try:
-            for message in wire.frames(self.popen.stdout.read):
+            for message in wire.frames(self.popen.stdout.read, wire.EVENTS):
                 if message[0] == "ready":
                     self.pid = message[1]
                     continue
@@ -241,7 +246,7 @@ class Runner:
 
     def start(self, kind, run: int, request, share, quota: int, blob: bytes | None = None):
         """Run `kind` as `run` on a process idle for its kind, or a new one; returns at once (a new process is
-        started by the launcher's thread). `blob` is the request already pickled (once for all the processes of a
+        started by the launcher's thread). `blob` is the request already encoded (once for all the processes of a
         job); a thread job takes the request itself."""
         if kind.where == "thread":
             self._start_thread(kind, run, request, share)
@@ -437,8 +442,7 @@ class Runner:
         except subprocess.TimeoutExpired:
             proc.kill()
             code = None
-        for thread in proc.threads[2:]:
-            thread.join(1.0)
+        proc.stderr_thread.join(1.0)
         for stream in (proc.popen.stdout, proc.popen.stderr):
             try:
                 stream.close()

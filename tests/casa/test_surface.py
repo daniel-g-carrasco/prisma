@@ -32,6 +32,29 @@ Rectangle { width: 260; height: 220; color: "#126948"
 
 
 class SurfaceTests(unittest.TestCase):
+    def test_one_connection_per_notify_signal_lives_only_as_long_as_the_raster(self):
+        from PySide6.QtCore import SIGNAL, Property, Signal
+        from PySide6.QtQuick import QQuickItem
+
+        class Shared(QQuickItem):
+            changed = Signal(int)
+            first = Property(int, lambda self: 1, notify=changed)
+            second = Property(int, lambda self: 2, notify=changed)
+
+        item = Shared()
+        raster = _setup.shared('gui.casa.surface').RasterSurface()
+        signal = SIGNAL('changed(int)')
+        before = item.receivers(signal)
+        raster._watch(item)
+        raster._watch(item)
+        self.assertEqual(item.receivers(signal), before + 1)
+        changes = []
+        raster.revisionChanged.connect(lambda: changes.append(True))
+        item.changed.emit(2)
+        self.assertEqual(changes, [True])
+        delete(raster)
+        self.assertEqual(item.receivers(signal), before)
+
     def test_nested_rasters_own_their_content_and_publish_their_image(self):
         source = '''import QtQuick
 import Casa.Controls as C

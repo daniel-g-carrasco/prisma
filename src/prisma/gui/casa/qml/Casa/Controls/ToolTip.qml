@@ -3,7 +3,11 @@ import QtQuick.Templates as T
 import Casa.Theme
 T.ToolTip {
     id: root
-    readonly property var layout: Theme.tooltipLayout(text)
+    property string heading: ""
+    readonly property rect room: parent ? ControlMetrics.roomOf(parent, false) : Qt.rect(0, 0, 0, 0)
+    readonly property var layout: Theme.tooltipLayout(text,
+        Math.min(room.width, parent?.Screen.width || room.width) - 2 * margins,
+        Math.min(room.height, parent?.Screen.height || room.height) - 2 * margins, heading)
     // R379, R468, R550: the wait has one source, in ControlMetrics, the same for every tooltip
     delay: ControlMetrics.tipDelay
     timeout: -1
@@ -18,10 +22,9 @@ T.ToolTip {
     // R550: `shownAt` is the pointer, in the parent's coordinates; where the tooltip goes beside it is
     // ControlMetrics.besidePointer's, inside the window
     property point shownAt: Qt.point(0, parent ? parent.height : 0)
-    readonly property point spot: parent ? ControlMetrics.besidePointer(shownAt, implicitWidth, implicitHeight, ControlMetrics.roomOf(parent, false)) : shownAt
+    readonly property point spot: parent ? ControlMetrics.besidePointer(shownAt, implicitWidth, implicitHeight, room) : shownAt
     x: spot.x
     y: spot.y
-    HoverHandler { id: pointer; parent: root.parent }
     // where the pointer was last seen on the control, for a tooltip that opens when the hover has gone quiet
     property point lastAt: shownAt
     // (the handler goes first when the tooltip is taken apart)
@@ -46,7 +49,8 @@ T.ToolTip {
     // the reason is read (the showcase, 20/11/2026: it closed at once). Off because its place is off (R659), it is not
     readonly property bool reachable: !parent || parent.enabled || !parent.parent || parent.parent.enabled
     onReachableChanged: if (!reachable) close()
-    onVisibleChanged: if (visible && (held || !reachable)) close()
+    readonly property bool mayOpen: reachable && !held
+    onVisibleChanged: if (visible && !mayOpen) close()
     // the control may be gone when it fires (a row deleted under the pointer): no pointer, nothing held
     Timer { id: away; interval: 150; onTriggered: if (!pointer || !pointer.hovered) root.held = false }
     Connections { target: pointer; function onHoveredChanged() { if (!pointer.hovered) away.restart() } }
@@ -55,25 +59,17 @@ T.ToolTip {
     property bool placed: false
     onAboutToShow: if (!placed) shownAt = pointer.hovered ? pointer.point.position : lastAt
     // R615: the theme's text on the ground of the menus at Theme's TIP_ALPHA (`tooltip_bg`), their line and corner
-    contentItem: Label { opacity: root.held ? 0 : 1; text: root.layout.html; textFormat: Text.RichText; textStyle: "body"; color: Theme.colors.text; wrapMode: Text.WordWrap }
+    // Give the handler an Item owner from birth. As loose popup data it
+    // can be collected while the incubator is paused before binding parent.
+    contentItem: Label {
+        id: tipLabel
+        HoverHandler { id: pointer; parent: root.parent || tipLabel }
+        clip: true; verticalAlignment: Text.AlignTop
+        opacity: root.held ? 0 : 1; text: root.layout.html; textFormat: Text.RichText; textStyle: "body"; color: Theme.colors.text; wrapMode: Text.Wrap }
     background: Rectangle { objectName: "tipGround"; opacity: root.held ? 0 : 1; color: Theme.colors.tooltip_bg; radius: Theme.radius.CARD
         border.width: Theme.line.HAIR; border.color: Theme.colors.line }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.reducedMotion ? 0 : ControlMetrics.tipEnter } }
-    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Theme.reducedMotion ? 0 : ControlMetrics.tipExit } }
-    // Daniel 27/11/2026 (Quotario: a revision note open, the export's error window came under it and the note covered
-    // its title, while the veil darkened only the table): what is not modal never stands over a modal window. When a
-    // modal window comes after it (its veil, ModalVeil, enters Qt's overlay) it closes; what opens over a window already
-    // there stays with it. Popup.qml, Menu.qml and ToolTip.qml keep the same rule.
+    exit: Transition { enabled: !root.held; NumberAnimation { property: "opacity"; to: 0; duration: Theme.reducedMotion ? 0 : ControlMetrics.tipExit } }
     readonly property Item overlayLayer: T.Overlay.overlay
-    property int veilsAtOpen: 0
-    function closeUnderVeil() { if (root.visible && !root.modal && root.veilCount() > root.veilsAtOpen) root.close() }
-    function veilCount() { return overlayLayer ? overlayLayer.children.filter(c => c.objectName === "modalVeil").length : 0 }
-    property Connections veilCounter: Connections { target: root; function onAboutToShow() { root.veilsAtOpen = root.veilCount() } }
-    property Connections modalWatch: Connections {
-        target: root.visible && !root.modal ? root.overlayLayer : null
-        // a turn later: never while Qt is still laying the window into its overlay
-        function onChildrenChanged() { if (root.veilLater) root.veilLater.ask() }
-    }
-    // the overlay's children change also when this one leaves: the turn later is its own (Later), and goes with it
-    property Later veilLater: Later { onTriggered: root.closeUnderVeil() }
+    property PopupGuard popupGuard: PopupGuard { popup: root; layer: root.overlayLayer; tip: true }
 }

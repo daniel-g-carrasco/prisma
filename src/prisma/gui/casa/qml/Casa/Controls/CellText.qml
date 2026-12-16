@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Templates as T
+import QtQuick.Controls as QQC
 import Casa.Theme
 
 // Exactly one field over the original cell, never a popup: read-only to read and copy a cell's whole text, writable in
@@ -17,9 +18,30 @@ Flickable {
     property bool litSide: false
     property real litInset: 0
     property bool editing: false
-    // the text where the cell had it (Daniel 21/11/2026: opened on a long text the words jumped: 4 px at the top, the
-    // whole text wrapped in the row's height and scrolled to the word): the cell's top, its alignment; the field as tall
-    // as its text while it is open (DataTable.openText)
+    required property Item viewport
+    property real cellX: 0
+    property real cellY: 0
+    property real cellWidth: 0
+    property real cellHeight: 0
+    property bool extendLine: false
+    FontMetrics { id: metrics; font: field.font }
+    readonly property real rightEdge: Math.min(cellX + cellWidth, viewport.x + viewport.width)
+    readonly property real leftEdge: Math.max(cellX, viewport.x)
+    width: {
+        const base = Math.max(0, rightEdge - leftEdge)
+        if (!editing || !extendLine || field.length > viewport.width || field.text.includes("\n")) return base
+        const space = alignRight ? rightEdge - viewport.x : viewport.x + viewport.width - leftEdge
+        const wanted = Math.ceil(metrics.advanceWidth(field.text)) + lead + 8 + 2 * Theme.line.FOCUS + 2
+        return wanted <= space ? Math.max(base, wanted) : base
+    }
+    x: alignRight ? rightEdge - width : leftEdge
+    // Cap the viewport, never the editable document. A cell can itself
+    // be taller than the space left below it, or start above the viewport.
+    height: Math.max(0, Math.min(viewport.height / 2, 10 * metrics.lineSpacing + 2 * textTop,
+                                Math.max(cellHeight, field.contentHeight + 2 * textTop)))
+    y: Math.max(viewport.y, Math.min(cellY, viewport.y + viewport.height - height))
+    boundsBehavior: Flickable.StopAtBounds
+    QQC.ScrollBar.vertical: ScrollBar { fades: false }
     property real textTop: 4
     property bool alignRight: false
     property string reason: ""
@@ -34,12 +56,21 @@ Flickable {
     contentHeight: Math.max(height, field.contentHeight+2*textTop)
     objectName: "cellText"
     function open(position) {
+        cancelFlick()
         field.forceActiveFocus()
-        field.cursorPosition = Math.min(position, field.length)
-        field.selectWord()
+        field.deselect()
+        field.cursorPosition = Math.max(0, Math.min(position, field.length))
+        if (!editing) field.selectWord()
+        contentY = Math.max(0, Math.min(contentHeight - height, y - cellY))
         field.ensureVisible()
     }
     Rectangle { parent: editor; anchors.fill: parent; color: editor.backgroundColor; z: -1 }
+    Rectangle {
+        objectName: "cellEditFrame"
+        parent: editor; anchors.fill: parent; z: 3
+        visible: editor.editing
+        color: "transparent"; border.width: Theme.line.FOCUS; border.color: Theme.colors.focus
+    }
     T.TextArea {
         id: field
         objectName: "cellTextField"
@@ -57,7 +88,7 @@ Flickable {
             if (cursorRectangle.y+cursorRectangle.height > editor.contentY+editor.height)
                 editor.contentY = cursorRectangle.y+cursorRectangle.height-editor.height
         }
-        onCursorRectangleChanged: ensureVisible()
+        onCursorRectangleChanged: if (editor.visible) ensureVisible()
         onTextChanged: { editor.changed(); if (editor.editing) editor.reason = "" }
         onSelectionStartChanged: editor.changed()
         onSelectionEndChanged: editor.changed()

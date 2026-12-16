@@ -11,6 +11,9 @@ Surface {
     property bool wholeText: false
     property bool reducedMotion: Theme.reducedMotion
     property var measureText: null
+    property var rowHeading: null
+    readonly property string rowTipText: tip.visible ? tip.layout.html : ""
+    function previewText(text, width) { return extension.preview(text, width, font, dpr) }
     property var elideText: null
     property var fitText: null
     // A host may supply representative longest strings for each numeric column.
@@ -23,16 +26,24 @@ Surface {
     Later { id: settleLater; onTriggered: root.settleRestore() }
     Later { id: openLater; onTriggered: root.openPendingText() }
     Later { id: finishLater; onTriggered: extension.finish() }
+    // Only loaded cells that need extra space report it. Batch them so the
+    // projection is never resized during delegate construction or recycling.
+    property var numericMinimums: ({})
+    function fitNumber(key, width) {
+        if (width <= (numericMinimums[key] || 0)) return
+        numericMinimums[key] = Math.ceil(width)
+        numericLater.ask()
+    }
     function updateNumericWidths() {
-        if (!columns || !numericSamples) return
+        if (!columns) return
         const widths = {}
         for (const column of columns.allColumns) {
-            if (!column.numeric) continue
+            if (!column.numeric || !numericSamples) continue
             const title = fontMetrics.advanceWidth(column.title) + 2 * Theme.space.M + Theme.icon.CONTROL + Theme.space.XS
             const value = fontMetrics.advanceWidth(numericSamples[column.key] || "") + 2 * Theme.space.M
             widths[column.key] = Math.ceil(Math.max(title, value))
         }
-        columns.set_natural_widths(widths)
+        columns.set_natural_widths(widths, numericMinimums)
     }
     property string highlight: ""
     property bool filterActive: false
@@ -86,6 +97,8 @@ Surface {
     readonly property real dpr: Screen.devicePixelRatio
     onDprChanged: invalidateHeights()
     readonly property bool editing: editor.visible
+    // A host can preview dependent values without committing the cell. Null also reports Escape.
+    readonly property var draftText: editing && editor.editing ? editor.text : null
     readonly property int currentRow: state && model ? model.rowForKey(state.currentKey) : -1
     readonly property int currentColumnIndex: {
         const key = state ? state.currentColumn : ""
@@ -208,6 +221,11 @@ Surface {
     // The indent of a cell's text, in one place (Daniel 27/11/2026: «9 + depth * 14» was written in three files): the
     // first column steps in with the row's depth, the others keep the same margin. DataCell, measureRow and an app
     // that indents another column (Quotario's number beside its class column) ask here.
+    // Reserve the clipboard lane before a copy, including when measuring wrapped rows.
+    property int clipboardColumn: -1
+    function trailingRoom(column, opens) {
+        return 8 + (opens ? 14 : 0) + (column === clipboardColumn ? ControlMetrics.clipboardSize + Theme.space.XS : 0)
+    }
     function leadOf(column, depth) { return column === 0 ? 9 + depth * 14 : 8 }
     // The tree of a row's leaves (Daniel 28/11/2026 on Quotario's measure lines, «rametti corti», the sketch
     // bozzetto-gerarchia-misure-R02): under the open arrow a thin stem on the axis of its point, a short rounded twig to
@@ -216,7 +234,7 @@ Surface {
     // rows that open again keeps its arrows. DataCell draws them; `treeLines: false` leaves them out.
     property bool treeLines: true
     readonly property real treeLine: ControlMetrics.branchLine
-    readonly property color treeInk: Theme.mix(fill, foreground, 0.3)
+    readonly property color treeInk: ControlMetrics.treeInk
     readonly property color treeRail: Theme.mix(fill, foreground, 0.12)
     // a row's decor (band, depth, kind, open) from its first cell, as the view has it (never a read of the model:
     // test_reset_loads_the_view_once); -1 past the rows, null when the view has not made that row (past its edge)
@@ -241,6 +259,12 @@ Surface {
     property int growFirst: -1
     property int growLast: -1
     property var growKeys: []
+    property var growOffsets: []
+    property var growTargets: ({})
+    // Read the same eased height that the row provider uses, including wrapped rows.
+    readonly property real growProgress: growFirst < 0 ? 1
+        : (rowHeights[growKeys[0]] ?? 0) / growTargets[growKeys[0]]
+    readonly property bool closingBranch: closingRows.length > 0 && closingRows[0].stem !== null
     property int closeFrom: -1
     property real closeHeight: 0
     property real closeProgress: 1
@@ -256,17 +280,18 @@ Surface {
     }
     function growRows(first, last) {
         if (!motionFits(first, last)) return
-        const start = Date.now(), starts = ({}), targets = ({}), keys = []
+        const starts = ({}), targets = ({}), keys = [], offsets = [0]
         for (let row = first; row <= last; row++) {
             const key = model.rowKey(row)
             starts[key] = 0
             targets[key] = measureRow(row)
+            offsets.push(offsets[offsets.length - 1] + targets[key])
             keys.push(key)
         }
-        growKeys = keys; growFirst = first; growLast = last
+        growOffsets = offsets; growTargets = targets; growKeys = keys; growFirst = first; growLast = last
         // the view lays the rows out once, for the insertion, already with their start heights: no layout of its own
         changingHeights = true
-        extension.startTransition(starts, targets, false, Date.now() - start)
+        extension.grow(starts, targets)
         changingHeights = false
         if (!extension.busy) { growFirst = -1; growLast = -1 }
     }
@@ -286,7 +311,9 @@ Surface {
                                                        text: cell.textItem.text, right: !!cell.metadata.numeric,
                                                        elide: cell.textItem.elide})
             }
-            ghost.push({y: lead.y - top, height: lead.height, color: lead.color, cells: cells})
+            const stem = lead.tree.leaf ? lead.x + lead.stemX - treeLine / 2 : null
+            ghost.push({y: lead.y - top, height: lead.height, color: lead.color, cells: cells,
+                        stem: stem, last: !!lead.tree.last})
             height += lead.height
         }
         closingTop = top; closingRows = ghost
@@ -307,7 +334,7 @@ Surface {
         landing.complete()
         if (copyFlash.length) copyFlash = []
     }
-    NumberAnimation { id: closing; target: root; property: "closeProgress"; from: 0; to: 1
+    NumberAnimation { id: closing; objectName: "closingMotion"; target: root; property: "closeProgress"; from: 0; to: 1
         duration: Theme.motion.FAST; easing.type: Theme.motion.EASE; onFinished: root.finishClosing() }
     // each step drawn again by the software compositor as well, which keeps the rows in a raster (Surface)
     onCloseProgressChanged: redraw()
@@ -396,6 +423,10 @@ Surface {
     // click or the cell's menu open the field; the other columns keep the read-only field of the whole text.
     property var editable: null
     property var commitEdit: null
+    // A short value can grow sideways while typing. Wrapped text keeps the
+    // cell's line breaks so the word under the pointer stays in place.
+    property bool expandEdit: false
+    readonly property alias cellEditor: editor
     signal cellEdited(string key, string column, string text)
     function cellEditable(row, column) {
         return !!editable && row >= 0 && column >= 0 && column < columnItems.length
@@ -464,7 +495,7 @@ Surface {
     function redraw() { revision.changed() }
     onHighlightChanged: redraw()
     onTotalsChanged: redraw()
-    onReducedMotionChanged: if (reducedMotion) extension.finish()
+    onReducedMotionChanged: if (reducedMotion) finishMotion()
     surfaceKind: "view"
     surfaceId: "data-table"
     activeFocusOnTab: true
@@ -510,7 +541,7 @@ Surface {
     Connections { target: ControlMetrics; function onResizingChanged() { if (!ControlMetrics.resizing) { root.refreshMeta(); root.invalidateHeights() } } }
     onHeightChanged: rows.forceLayout()
     onRowHeightChanged: if (rows) rows.forceLayout()
-    onColumnsChanged: { updateColumns(); numericLater.ask() }
+    onColumnsChanged: { numericMinimums = ({}); updateColumns(); numericLater.ask() }
     onModelChanged: {
         restoreRow = -1; pendingOpen = null
         finishMotion()
@@ -561,10 +592,9 @@ Surface {
         for (let i=0; i<columnItems.length; i++) {
             const col = columnItems[i]
             const lead = leadOf(i, depth)
-            const arrow = i === 0 && (kind === 1 || kind === 2) ? 14 : 0
-            const room = Math.max(1, col.width-lead-8-arrow)
+            const room = Math.max(1, col.width - lead - trailingRoom(i, i === 0 && (kind === 1 || kind === 2)))
             const text = model.fullText(key, col.key)
-            const measured = measureText ? measureText(text, room, font, dpr)
+            const measured = measureText ? measureText(previewText(text, room), room, font, dpr)
                                          : extension.measure(text, room, font, dpr)
             height = Math.max(height, measured)
         }
@@ -615,18 +645,16 @@ Surface {
         insertionKey = ""
         editKey = model.rowKey(row); editRow = row; editColumn = column
         const point = cell.mapToItem(root.clippingItem, 0, 0)
-        editor.x = point.x; editor.y = point.y; editor.width = cell.width; editor.height = cell.height
-        editor.textTop = wholeText ? 4 : (cell.height - fontMetrics.height) / 2
+        editor.cellX = point.x; editor.cellY = point.y
+        editor.cellWidth = cell.width; editor.cellHeight = cell.height
+        editor.textTop = wholeText ? 4 : Math.max(0, (rowHeight - fontMetrics.height) / 2)
         editor.alignRight = !!columnItems[column].numeric
-        editor.text = model.fullText(model.rowKey(row), columnItems[column].key)
-        // as tall as its whole text while it is open, down to the foot of the rows at most
-        const room = rows.y + rows.height - point.y, base = cell.height
-        editor.height = Qt.binding(() => Math.max(base, Math.min(room, editor.field.contentHeight + 2 * editor.textTop)))
-        editor.backgroundColor = cell.color
         editor.lead = cell.lead
+        editor.text = model.fullText(editKey, columnItems[column].key)
         editor.litSide = column === 0 && cell.selected
         editor.litInset = frameThickness
         editor.editing = cellEditable(row, column); editor.reason = ""
+        editor.backgroundColor = editor.editing ? Theme.colors.card : cell.color
         insertionKey = editor.editing && materializeNewRow && isNewRow && isNewRow(editKey) ? editKey : ""
         insertionColumn = columnItems[column].key
         editor.visible = true; editor.open(position || 0)
@@ -643,7 +671,9 @@ Surface {
     function openColumnsMenu() { columnMenu.popup() }
     function showTooltip(row, column) {
         if (model && columnItems[column]) {
-            tip.text = textTools.tooltip(model.fullText(model.rowKey(row), columnItems[column].key))
+            const key = model.rowKey(row)
+            tip.heading = rowHeading ? rowHeading(key) : ""
+            tip.text = textTools.tooltip(model.fullText(key, columnItems[column].key))
             tip.shownAt = pointer.mapToItem(root.clippingItem, pointer.hoverPoint.x, pointer.hoverPoint.y)
             tip.visible = true
         }
@@ -659,7 +689,7 @@ Surface {
     }
     // Daniel 10/12/2026, proposal 8: what was copied (the cell, or each run of rows in view) gets the kit's one
     // highlight, which arrives, settles and goes: nothing stays lit. Its time: Theme.highlight.SETTLE, two
-    // Theme.motion.NORMAL still, Theme.highlight.FADE. A host that marks what waits to be pasted (Quotario's outline
+    // Theme.motion.NORMAL still, Theme.highlight.FADE. A host that marks what waits to be pasted (Quotario's icon
     // until Esc) draws that apart; `copyThread: false` leaves this out.
     property bool copyThread: true
     property var copyFlash: []
@@ -774,6 +804,12 @@ Surface {
         }
         function onRestoreRequested(row, offset) {
             root.restoreRow = row; root.restoreOffset = offset; root.naturalHeights = ({})
+            // The projection reuses loaded rows after a reset, even when the
+            // text changed under the same key. Refresh their geometry too.
+            if (root.wholeText && rows.width > 0 && rows.height > 0) {
+                rows.clearRowHeights()
+                rows.forceLayout()
+            }
             // Place the view before the next frame, or Quick first draws
             // the top of the table and loads every visible cell twice.
             if (root.sourceSettled) root.settleRestore()
@@ -806,9 +842,17 @@ Surface {
         // the band of the totals to the table's right edge, under the bar's lane (Daniel 21/11/2026); the bar over it
         Rectangle { anchors.fill: parent; color: Theme.colors.panel; z: -1 }
         Row { x: -rows.contentX
-            Repeater { model: root.columnItems
-                delegate: Rectangle { required property var modelData; width: modelData.width; height: totalRow.height; color: Theme.colors.panel
-                    Text { x: 8; width: parent.width-16; text: root.totals[modelData.key] || ""; textFormat: Text.PlainText
+            // Keep delegates alive across width changes, including numeric
+            // measurements delivered while the page is still incubating.
+            Repeater {
+                model: root.footerHeight ? root.columnItems.length : 0
+                delegate: Rectangle {
+                    required property int index
+                    readonly property var modelData: root.columnItems[index]
+                    width: modelData.width; height: totalRow.height; color: Theme.colors.panel
+                    Text { x: 8; width: parent.width-2*x; text: root.totals[modelData.key] || ""; textFormat: Text.PlainText
+                        readonly property real requiredWidth: modelData.numeric && implicitWidth > width ? implicitWidth + 2*x : 0
+                        onRequiredWidthChanged: if (requiredWidth > 0) root.fitNumber(modelData.key, requiredWidth)
                         font: root.font; color: Theme.colors.text; anchors.verticalCenter: parent.verticalCenter }
                 }
             }
@@ -845,10 +889,13 @@ Surface {
         columnWidthProvider: column => root.columnItems[column] ? root.columnItems[column].width : 0
         rowHeightProvider: row => {
             // rows that grow: only theirs is asked, by its place among them (no call to the model for every row)
-            if (!root.wholeText && root.growFirst >= 0) {
-                if (row < root.growFirst || row > root.growLast) return root.rowHeight
-                const grown = root.rowHeights[root.growKeys[row - root.growFirst]]
-                return grown !== undefined ? grown : root.rowHeight
+            if (root.growFirst >= 0) {
+                if (row >= root.growFirst && row <= root.growLast) {
+                    const i = row - root.growFirst
+                    return ControlMetrics.movingEdge(root.growOffsets[i + 1], root.growProgress)
+                         - ControlMetrics.movingEdge(root.growOffsets[i], root.growProgress)
+                }
+                if (!root.wholeText) return root.rowHeight
             }
             if (!root.wholeText && !extension.busy) return root.rowHeight
             if (!root.model) return root.rowHeight
@@ -860,12 +907,29 @@ Surface {
             objectName: "closingRows"; parent: rows.contentItem; z: 1
             x: 0; y: root.closingTop; width: rows.contentWidth; height: root.closeShift
             visible: root.closingRows.length > 0 && height > 0; clip: true
-            opacity: 1 - root.closeProgress
             Repeater { model: root.closingRows
-                delegate: Rectangle { required property var modelData
-                    y: modelData.y; width: parent.width; height: modelData.height; color: modelData.color
+                delegate: Item {
+                    id: ghostRow
+                    required property var modelData
+                    required property int index
+                    readonly property real remaining: 1 - root.closeProgress
+                    y: ControlMetrics.movingEdge(modelData.y, remaining)
+                    width: parent.width
+                    height: ControlMetrics.movingEdge(modelData.y + modelData.height, remaining) - y
+                    clip: true
+                    Rectangle { anchors.fill: parent; color: ghostRow.modelData.color; opacity: ghostRow.remaining }
+                    Loader {
+                        active: ghostRow.modelData.stem !== null
+                        x: ghostRow.modelData.stem ?? 0
+                        height: ghostRow.modelData.height
+                        sourceComponent: TreeBranch {
+                            twig: true; last: ghostRow.modelData.last; ink: root.treeInk
+                            progress: ghostRow.remaining; step: ghostRow.index + 1; steps: root.closingRows.length + 1
+                        }
+                    }
                     Repeater { model: modelData.cells
                         delegate: Text { required property var modelData
+                            opacity: ghostRow.remaining
                             x: modelData.x; y: modelData.y; width: modelData.width; text: modelData.text
                             font: root.font; color: Theme.colors.text; textFormat: Text.PlainText; elide: modelData.elide
                             horizontalAlignment: modelData.right ? Text.AlignRight : Text.AlignLeft }
@@ -1069,7 +1133,10 @@ Surface {
     // The bars' states (thin, wide with the lane, dragged) drawn again by the software compositor as well
     Connections { target: verticalBar; function onAppearanceChanged() { root.redraw() } }
     Connections { target: horizontalBar; function onAppearanceChanged() { root.redraw() } }
-    CellText { id: editor; visible: false; z: 10; font: root.font; onDismissed: root.closeText(); onFocusLeft: root.commitText(false, false)
+    CellText { id: editor; visible: false; z: 10; font: root.font
+        viewport: rows
+        extendLine: root.expandEdit && !root.wholeText
+        onDismissed: root.closeText(); onFocusLeft: root.commitText(false, false)
         onCommitted: onward => root.commitText(onward) }
     CellTextGuard {
         window: root.Window.window

@@ -123,65 +123,11 @@ ApplicationWindow {
                 objectName: "alignSection"
                 visible: viewport.item?.sectionBox.active ?? false
                 text: window.words.alignSection
-                tip: window.words.alignHint
                 active: viewport.item?.sectionTool === "align"
                 onClicked: viewport.item.startSectionTool("align")
             }
         }
 
-        Flow {
-            Layout.fillWidth: true
-            spacing: Theme.space.XS
-            visible: viewport.item?.sectionTool === "rotate"
-            enabled: !viewport.item?.sectionTurn
-            Repeater {
-                model: ["X", "Y", "Z"]
-                delegate: C.Button {
-                    required property int index
-                    required property string modelData
-                    text: modelData
-                    objectName: "axis" + modelData
-                    flat: true
-                    active: viewport.item?.turnAxis === index
-                    onClicked: viewport.item.turnAxis = index
-                }
-            }
-            Repeater {
-                model: [1, 5, 15]
-                delegate: C.Button {
-                    required property int modelData
-                    text: modelData + "°"
-                    objectName: "snap" + modelData
-                    flat: true
-                    active: viewport.item?.turnStep === modelData
-                    onClicked: viewport.item.turnStep = modelData
-                }
-            }
-            C.NumberField {
-                id: degrees
-                objectName: "angleInput"
-                width: Theme.size.CONTROL * 4
-                unit: "°"
-                minimum: -360
-                maximum: 360
-                stepSize: viewport.item?.turnStep ?? 5
-                onAccepted: if (acceptableInput) viewport.item.applyAngle(currentValue)
-            }
-            C.Button {
-                objectName: "applyAngle"
-                text: window.words.apply
-                enabled: degrees.acceptableInput && degrees.currentValue !== 0
-                onClicked: viewport.item.applyAngle(degrees.currentValue)
-            }
-        }
-        C.Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            visible: viewport.item?.sectionTool === "rotate"
-            text: viewport.item?.sectionTurn
-                ? ["X", "Y", "Z"][viewport.item.turnAxis] + "  " + viewport.item.angle.toLocaleString(Qt.locale(), 'f', 2) + "°"
-                : window.words.rotateHint
-        }
         C.Label {
             objectName: "ifcOpenError"
             Layout.fillWidth: true
@@ -216,10 +162,11 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 active: window.viewer.modelNames !== ""
                 Component.onCompleted: setSource("IfcView.qml", {
-                    viewer: window.viewer
+                    viewer: window.viewer, words: window.words
                 })
             }
             C.Card {
+                visible: window.width >= 780 || !viewport.item?.sectionTool
                 title: window.words.properties
                 implicitHeight: 0
                 Layout.preferredWidth: Math.min(Theme.size.READING * 0.58, window.width * 0.36)

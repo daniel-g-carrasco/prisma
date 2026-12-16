@@ -11,7 +11,10 @@ T.Button {
     // report stayed blank on a real screen)
     Component { id: descriptionMenuMaker; TextMenu { actions: descriptionCopy } }
     property var descriptionMenu: null
+    // A host with its own context actions uses the same pointer and Menu key.
+    property var contextActions: null
     function openDescriptionMenu(x, y) {
+        if (contextActions) { contextActions.open(); return }
         if (!descriptionMenu) descriptionMenu = descriptionMenuMaker.createObject(root)
         descriptionMenu.popup(root, x, y)
     }

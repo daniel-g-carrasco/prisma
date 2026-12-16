@@ -122,6 +122,7 @@ Surface {
         property int currentPage: 1
         onCurrentPageChanged: root.shownPageChanged(currentPage)
         function zoomTo(value) {
+            scrollMove.stop()
             const flick = contentItem, before = Math.max(1, pageWidth)
             const centreX = flick.contentX + width / 2, centreY = flick.contentY + height / 2
             zoom = Math.max(minZoom, Math.min(maxZoom, value))
@@ -152,7 +153,14 @@ Surface {
             width: preview.width - 2*x
             policy: preview.pageWidth + 2 * Theme.space.XL > preview.availableWidth ? QQC.ScrollBar.AsNeeded : QQC.ScrollBar.AlwaysOff
         }
-        QQC.ScrollBar.vertical: C.ScrollBar { framed: true; shadowFrame: null; parent: preview; x: preview.width - width - root.frameThickness; y: root.frameThickness; height: preview.height - 2*y }
+        Connections {
+            target: verticalBar.scrolling
+            function onScrolled(to) { scrollMove.stop() }
+        }
+        QQC.ScrollBar.vertical: C.ScrollBar {
+            id: verticalBar
+            onPressedChanged: if (pressed) scrollMove.stop()
+            framed: true; shadowFrame: null; parent: preview; x: preview.width - width - root.frameThickness; y: root.frameThickness; height: preview.height - 2*y }
         Column {
             id: pageColumn
             width: preview.contentWidth - Theme.space.XL

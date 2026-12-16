@@ -4,6 +4,7 @@ import QtQuick.Templates as T
 import Casa.Theme
 T.Dialog {
     id: root
+    property PopupGuard popupGuard: PopupGuard { popup: root; layer: root.room }
     property string acceptText: ""
     property string rejectText: ""
     property bool acceptOnReturn: true
@@ -166,7 +167,7 @@ T.Dialog {
     modal: true
     popupType: T.Popup.Item
     // Only the drawing fades. Qt opens the modal and gives it focus immediately.
-    Reveal { id: revealer; item: root.contentItem; duration: Theme.motion.FAST }
+    Reveal { id: revealer }
     opacity: visible ? revealer.shown : 1
     onClosed: revealer.stop()
     // R628: the windows' step in Qt's overlay, under Meridio and under the menus and tooltips (design.Stack)
@@ -224,7 +225,7 @@ T.Dialog {
             Item {
                 id: holder
                 width: view.width
-                height: root.bodyScrolls ? Math.max(view.height, implicitHeight) : view.height
+                height: root?.bodyScrolls ? Math.max(view.height, implicitHeight) : (view?.height ?? 0)
                 implicitWidth: { let w = 0; for (const child of children) w = Math.max(w, child.implicitWidth); return w }
                 implicitHeight: { let h = 0; for (const child of children) if (child.visible) h = Math.max(h, child.implicitHeight); return h }
                 // each item of the content takes the window's width and the body's height
@@ -299,7 +300,7 @@ T.Dialog {
         objectName: "dialogGrips"
         parent: bodyRoom.parent
         anchors.fill: parent
-        z: 1                        // over the head (its carrying area), the body and the foot, in the window's own item
+        z: (root.header?.z ?? 0) + 1 // adopting the head into the surface can change sibling order
         visible: root.resizable
         Repeater {
             // [side along x, side along y]: the four sides, then the four corners (over the sides at their ends)

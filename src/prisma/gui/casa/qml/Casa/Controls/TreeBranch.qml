@@ -9,6 +9,12 @@ Item {
     required property bool twig
     required property bool last
     required property color ink
+    // One moving edge, from the arrow (step zero) through the children in display order.
+    // The row already clips the content to its current height. Keep the final arc intact.
+    property real progress: 1
+    property int step: 0
+    property int steps: 1
+    readonly property real revealed: Math.max(0, Math.min(1, progress * steps - step))
     readonly property real line: ControlMetrics.branchLine
     readonly property real bend: Theme.radius.CARD
     implicitWidth: bend + line / 2
@@ -41,7 +47,10 @@ Item {
     }
 
     Loader {
-        anchors.fill: parent
+        width: branch.width
+        height: branch.height * branch.revealed
+        visible: height > 0
+        clip: branch.revealed < 1
         sourceComponent: GraphicsInfo.api === GraphicsInfo.Software ? softwareContour : rasterContour
     }
     Component {

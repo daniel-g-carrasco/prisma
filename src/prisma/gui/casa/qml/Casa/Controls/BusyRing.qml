@@ -9,6 +9,7 @@ Item {
     id: root
     property real value: 0
     property bool indeterminate: true
+    readonly property real startAngle: -90 + (indeterminate ? spin.angle : 0)
     readonly property real thread: ControlMetrics.progressThread
     implicitWidth: Theme.icon.TILE
     implicitHeight: implicitWidth
@@ -26,7 +27,7 @@ Item {
             strokeWidth: root.thread; fillColor: "transparent"; capStyle: ShapePath.RoundCap
             PathAngleArc { id: run; centerX: root.width / 2; centerY: root.height / 2
                 radiusX: (Math.min(root.width, root.height) - root.thread) / 2; radiusY: radiusX
-                startAngle: -90 + (root.indeterminate ? spin.angle : 0)
+                startAngle: root.startAngle
                 sweepAngle: root.indeterminate ? 90 : 360 * Math.max(0, Math.min(1, root.value)) }
         }
     }

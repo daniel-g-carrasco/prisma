@@ -14,7 +14,6 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
-import pickle
 import threading
 import time
 from dataclasses import dataclass, field
@@ -22,6 +21,7 @@ from dataclasses import dataclass, field
 from ..core.compute import processes, resources
 from ..i18n import _, number
 from . import log
+from .workers import wire
 from .workers.eta import Eta
 from .workers.job import ENDS, Handle, Kind
 from .workers.process import call
@@ -127,7 +127,7 @@ class Center:
                 return handle
             try:
                 self._launch(handle)
-            except (pickle.PicklingError, TypeError, AttributeError):
+            except wire.WireError:
                 self._drop(handle, "failed")            # a request that cannot travel: the caller's mistake, raised
                 raise
             self._touch()
@@ -200,7 +200,7 @@ class Center:
             estimate = self.runner.worker_bytes(kind, processes.WORKER_BYTES)
             count = max(1, min(kind.processes, processes.workers_for(kind.processes, per_worker=estimate)))
         # A standalone function may have large arguments. Its writer serializes those off the owner thread.
-        blob = pickle.dumps(job.request, protocol=5) if kind.where == "process" and kind.run != call.__module__ + ":call" else None
+        blob = wire.dumps(job.request) if kind.where == "process" and kind.run != call.__module__ + ":call" else None
         job.count, job.runs, job.shares, job.phases, job.results, job.rss = count, [], {}, {}, {}, {}
         job.eta.reset()
         handle.state = "waiting"
@@ -266,7 +266,7 @@ class Center:
 
     def subscribe_ends(self, listener) -> None:
         """`listener(handle)` is told on the owner's thread that a job of the bar is leaving it, with how it ended in
-        handle.state, one of job.ENDS: "done", "failed" or "cancelled" (by the bar, by a change of the project, or by a
+        handle.state, one of job.ENDS: "unspecified" for an unknown result, "done", "failed" or "cancelled" (by the bar, by a change of the project, or by a
         newer job in its slot). Told once, before the listeners of rows() and before the job's own on_done or
         on_failed; never for a kind out of the bar (Kind.in_bar), nor when close() drops the jobs."""
         self._end_listeners.append(listener)
@@ -541,7 +541,7 @@ class Center:
                     job.request = request
                 try:
                     self._launch(handle)
-                except (pickle.PicklingError, TypeError, AttributeError) as error:
+                except wire.WireError as error:
                     self._fail(handle, _("{title} could not start: {error}"), f"{type(error).__name__}: {error}")
                 self._dirty = True
 

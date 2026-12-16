@@ -80,6 +80,7 @@ SHIMMER_REST = 450
 EASE = "OutCubic"
 EASE_IN = "InCubic"
 EASE_SWING = "InOutQuad"
+EASE_COAST = "OutExpo"
 
 [layout]
 GAP = 6
@@ -103,7 +104,6 @@ PAD = 12
 WORD_GAP = 4
 STRIP = 14
 GAP = 2
-GROUP_AIR = 8
 LINE = 1
 
 [icon]

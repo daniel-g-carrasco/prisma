@@ -25,7 +25,7 @@ Item {
     property string stripTip: ""
     property bool stripActive: false
     property real stripWidth: Theme.bar.STRIP
-    // The menu is made the first time it is wanted: the arrow under the pointer, its press, a key or the right button
+    // The menu is made the first time it is wanted: the arrow under the pointer, its press or a key
     // (27/11/2026: made with every button it was three quarters of a split button's cost, 7.6 of 10.1 ms on the laptop).
     // Its entries read the commands' state when they are made, so a menu never opened is never stale.
     property bool menuMade: false
@@ -54,7 +54,6 @@ Item {
         commandHovered: main.hovered; commandDown: main.down
         arrowHovered: arrow.hovered; arrowDown: arrow.down; menuOpen: root.menuOpened
     }
-    TapHandler { enabled: arrow.enabled; acceptedButtons: Qt.RightButton; onTapped: arrow.openMenu() }
     // R614: the command is the plain button of the bar, with its icon and word in the same places and margins
     PhaseToolButton {
         id: main; Accessible.name: root.fullName; width: parent.width-arrow.width; height: parent.height; focusPolicy: Qt.NoFocus
@@ -68,7 +67,7 @@ Item {
         enabled: ground.menuAvailable
         hoverEnabled: enabled
         onEnabledChanged: if (!enabled && root.menuOpened) root.dismissMenu()
-        padding: 0; flat: true; focusPolicy: Qt.NoFocus; tip: enabled ? root.stripTip : ""; Accessible.name: tip
+        padding: M.ControlMetrics.inset; topPadding: padding; bottomPadding: padding; flat: true; focusPolicy: Qt.NoFocus; tip: enabled ? root.stripTip : ""; Accessible.name: tip
         background: Item {}
         contentItem: Item { M.Arrow { anchors.fill: parent; active: arrow.hovered || arrow.down || root.menuOpened } }     // R592
         // R476, R480: the menu is the arrow's (M.Button `menu`), opened at the press as QToolButton's arrow; the arrow

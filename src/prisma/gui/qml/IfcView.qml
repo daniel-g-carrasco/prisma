@@ -2,24 +2,22 @@
 import QtQuick
 import QtQuick3D
 import Casa.Theme
+import Casa.Controls as C
 import Scene3D as Shared
 
 Shared.IfcScene {
     id: viewport
     objectName: "ifcViewport"
     required property var viewer
+    required property var words
     inspector: viewer
     pieces: viewer.pieces
     accent: Theme.colors.accent
     centre: viewer.focus
     radius: viewer.radius
     sectionBox: Shared.SectionBox { id: section }
-    property alias turnAxis: section.turnAxis
-    property alias turnStep: section.turnStep
-    readonly property alias angle: section.angle
     readonly property alias undoAvailable: section.undoAvailable
     readonly property alias sectionTool: section.tool
-    readonly property alias sectionTurn: section.turn
     clip: true
     environment: SceneEnvironment {
         antialiasingMode: SceneEnvironment.MSAA
@@ -30,10 +28,10 @@ Shared.IfcScene {
     onRequested: (state, animate) => pose = state
     function fit() { frameScene(false) }
     function toggleSection() { section.command("section_toggle") }
-    function resetSection() { section.command("section_reset") }
-    function undoBox() { section.command("section_undo") }
+    function resetSection() { forceActiveFocus(); section.command("section_reset") }
+    function undoBox() { forceActiveFocus(); section.command("section_undo") }
     function applyAngle(degrees) { section.applyAngle(degrees) }
-    function startSectionTool(tool) { section.startTool(tool) }
+    function startSectionTool(tool) { forceActiveFocus(); section.startTool(tool) }
     function refresh() {
         section.setContent(viewer.sectionBounds)
         fit()
@@ -43,17 +41,12 @@ Shared.IfcScene {
         target: viewport.viewer
         function onSceneChanged() { viewport.refresh() }
     }
-    Shortcut {
-        sequence: "Escape"
-        enabled: section.active && (section.tool !== "" || !!section.gesture)
-        onActivated: section.cancelTool()
+    Keys.onShortcutOverride: event => {
+        if (section.takesKey(event)) event.accepted = true
     }
-    Shortcut {
-        sequences: [StandardKey.Undo]
-        enabled: section.active && section.undoAvailable && section.tool === ""
-        onActivated: viewport.undoBox()
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_Shift && section.turn) section.showTurn(false)
     }
-
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
@@ -85,6 +78,7 @@ Shared.IfcScene {
         }
     }
     Keys.onPressed: event => {
+        if (section.handleKey(event)) return
         if (event.key === Qt.Key_F) fit()
         else if (event.key === Qt.Key_Home) home()
         else if (event.key === Qt.Key_P) projectParallel(!pose.ortho)
@@ -110,5 +104,10 @@ Shared.IfcScene {
         z: 1
         scene: viewport
         fill: Theme.colors.panel
+        styleTokens: Theme
+        button: C.Button { flat: true }
+        numberField: C.NumberField {}
+        words: viewport.words
+        onGestureStarted: viewport.forceActiveFocus()
     }
 }

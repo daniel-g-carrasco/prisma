@@ -10,6 +10,5 @@ Rectangle {
     M.EmptyState {
         objectName: "propertiesEmpty"; anchors.fill: parent; visible: parent.nothing
         iconName: "mouse-pointer-2"; title: (propertiesBackend.empty || {}).title || ""
-        description: (propertiesBackend.empty || {}).description || ""
     }
 }

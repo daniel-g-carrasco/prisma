@@ -89,6 +89,7 @@ Item {
     property var asked: null
     property var moved: null
     property bool interactive: false
+    property var download: null
     property bool allowDrop: true
     property var action: null
     property var edited: null
@@ -108,6 +109,7 @@ Item {
         cellAction: parent.interactive ? (key, column, selected) => {
             if (column !== "number0") return null
             if (key === "e:1") return {icon: "plus", text: "Aggiungi", choices: [{text: "5 righe"}]}
+            if (key === "e:3" && parent.download) return {progress: parent.download}
             if (key === "e:3") return {icon: "download-simple", text: "Download"}
             if (key === "e:4") return {icon: "arrow-square-out", text: "Site"}
             return selected ? {glyph: "−", text: "Rimuovi"} : null
@@ -291,6 +293,36 @@ class TableSelectionTests(unittest.TestCase):
         gesture.key(self.s.window, 'a', CTRL)
         self.assertEqual(len(self.s.state.selectedKeys), 1)
         self.assertNotIn(self.s.state.selectedKeys[0], ('e:1', 'e:3'))
+
+    def test_download_replaces_the_action_in_its_cell(self):
+        self.s.root.setProperty('interactive', True)
+        self.s.wait()
+        cell = self.s.cell(3, 2)
+        self.assertIsNotNone(named(cell, 'rowAction'))
+
+        def pixels():
+            frame = button_frame(self.s.window)
+            scale = frame.width() / self.s.window.width()
+            origin = cell.mapToScene(QPointF())
+            return frame.copy(round(origin.x() * scale), round(origin.y() * scale),
+                              round(cell.width() * scale), round(cell.height() * scale))
+
+        before = pixels()
+        for job in ({'determinate': False}, {'determinate': True, 'fraction': .6}):
+            self.s.root.setProperty('download', job)
+            self.s.wait()
+            ring = named(cell, 'rowProgress')
+            self.assertTrue(ring.isVisible() and ring.width() > 0)
+            self.assertEqual(ring.property('indeterminate'), not job['determinate'])
+            self.assertEqual(ring.property('value'), job.get('fraction', 0))
+            self.assertIsNone(named(cell, 'rowAction'))
+        progress = pixels()
+        self.assertNotEqual(progress, before, 'the software surface still shows the previous cell')
+        self.s.root.setProperty('download', None)
+        self.s.wait()
+        self.assertIsNone(named(cell, 'rowProgress'))
+        self.assertNotEqual(pixels(), progress, 'the ring stays after the download')
+        self.assertIsNotNone(named(cell, 'rowAction'))
 
     def test_row_actions_have_equal_margins_and_centred_ink(self):
         self.s.root.setProperty('interactive', True)

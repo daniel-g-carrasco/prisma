@@ -19,7 +19,7 @@ Item {
     readonly property real companionWidth: !companion ? 0 : companion.data.kind === "number" ? 70 : Math.max(60, Math.ceil(Theme.measureText(companion.data.label, "strong").width) + 26)
     readonly property real fieldMinimum: (labelHint.minimum || (spec.kind === "choice" ? 124 : 80))
                                         + (companion ? companionWidth + Theme.space.S : 0)
-    readonly property bool inlineField: hasLabel && labelWidth + fieldMinimum + Theme.space.S < width
+    readonly property bool inlineField: hasLabel && spec.kind !== "growing" && labelWidth + fieldMinimum + Theme.space.S < width
     implicitHeight: body.implicitHeight
     height: implicitHeight
     function send(value, epoch) { return interactive && backend.commit(spec.id, value, epoch) }
@@ -41,6 +41,7 @@ Item {
             Layout.fillWidth: true
             Layout.minimumWidth: root.inlineField ? 60 : 0
             sourceComponent: root.spec.kind === "number" || root.spec.kind === "text" ? editorComponent :
+                root.spec.kind === "growing" ? growingComponent :
                 root.spec.kind === "choice" ? choiceComponent : root.spec.kind === "check" ? checkComponent :
                 root.spec.kind === "action" ? actionComponent : noteComponent
           }
@@ -66,6 +67,51 @@ Item {
             // «Automatic» and «Empty» beside their fields were dead buttons ("previous:") on the form on show
             Binding { target: paired.item; property: "interactive"; value: root.interactive; when: paired.item !== null }
           }
+        }
+    }
+    Component {
+        id: growingComponent
+        M.GrowingField {
+            id: growing
+            objectName: (root.interactive ? "editor:" : "previous:") + root.spec.id
+            enabled: root.spec.enabled
+            maxLines: root.spec.maxLines ?? M.ControlMetrics.growLines
+            area.Accessible.name: root.spec.label
+            area.Accessible.description: root.spec.tip
+            textActions.identity: root.backend.epoch
+            textActions.focusExit: () => confirm()
+            property int draftEpoch: -1
+            function sync() {
+                draftEpoch = root.backend.epoch
+                text = root.spec.display
+                invalid = false
+            }
+            function confirm() {
+                if (!root.interactive || !enabled || draftEpoch !== root.backend.epoch || text === root.spec.display) return
+                const ok = root.send(text, draftEpoch)
+                sync()
+                invalid = !ok
+            }
+            Component.onCompleted: sync()
+            Connections { target: root.field; function onChanged() { growing.sync() } }
+            Connections { target: root.backend; function onEpochChanged() { growing.sync() } }
+            onAccepted: confirm()
+            onActiveFocusChanged: {
+                if (activeFocus) return
+                if (textActions.menuActive) textActions.pendingExit = true
+                else confirm()
+            }
+            onShortcutOverride: event => {
+                if (event.key === Qt.Key_Escape) event.accepted = true
+            }
+            onKeyPressed: event => {
+                if (event.key === Qt.Key_Escape) { sync(); event.accepted = true }
+                else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                    confirm()
+                    nextItemInFocusChain(event.key === Qt.Key_Tab).forceActiveFocus()
+                    event.accepted = true
+                }
+            }
         }
     }
     Component {
@@ -122,7 +168,18 @@ Item {
             WheelHandler { enabled: input.activeFocus && root.spec.kind === "number"
                 onWheel: event => { input.step(event.angleDelta.y > 0 ? 1 : -1); event.accepted = true } }
             Component.onCompleted: sync(true)
-            onTextEdited: { dirty = true; rejected = false }
+            onTextEdited: {
+                if (root.spec.beginOnInput && text.length) {
+                    const value = text, position = cursorPosition
+                    if (!root.backend.beginEdit(draftEpoch)) { sync(true); return }
+                    // Changing the selected row synchronises the form, including this editor.
+                    text = value
+                    cursorPosition = position
+                    draftEpoch = root.backend.epoch
+                }
+                dirty = true
+                rejected = false
+            }
             onActiveFocusChanged: {
                 if (activeFocus && !textActions.menuActive && !textActions.closingMenu) { draftEpoch = root.backend.epoch; selectAll() }
                 if (root.spec.side >= 0 && root.interactive) root.backend.highlightSide(activeFocus || hover.hovered ? root.spec.side : -1)

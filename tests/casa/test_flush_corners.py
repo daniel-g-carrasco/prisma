@@ -3,7 +3,7 @@
 import math
 import unittest
 
-import _setup  # noqa: F401
+import _setup
 from PySide6.QtCore import QObject, QPointF
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
@@ -154,7 +154,7 @@ class FlushCornerTests(unittest.TestCase):
             card, body = root.property('testedSurface'), root.property('subject')
             self.assertTrue(body.property('edgeToEdge'))
             self.assertEqual((body.property('radius'), body.property('frameThickness')), (0, 0))
-            self.assertEqual(card.property('titleX'), 13)
+            self.assertEqual(card.property('titleX'), _setup.shared('gui.casa.style.design').Layout.PAD)
             for drag, progress in ((False, False), (True, False), (False, True)):
                 root.setProperty('drag', drag)
                 root.setProperty('progress', progress)

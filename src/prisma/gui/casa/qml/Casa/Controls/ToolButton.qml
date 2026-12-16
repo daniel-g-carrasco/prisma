@@ -16,9 +16,9 @@ Button {
     contentItem: Item {
         Icon { id: symbol; name: root.iconName; width: root.compact ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
             // QToolButton fixes the under-icon top and uses integral icon boxes.
-            x: !root.compact && root.mode === "beside" ? 2 : Math.floor((parent.width-width)/2)
+            x: !root.compact && root.mode === "beside" ? 2 : (parent.width-width)/2
             // the kit's soft stroke (Icon's own colour, docs/30-icone.md), also when the button is on or pressed
-            y: !root.compact && root.mode === "under" ? 2 : Math.floor((parent.height-height)/2) }
+            y: !root.compact && root.mode === "under" ? 2 : (parent.height-height)/2 }
         Label { id: word; text: root.text; textStyle: "secondary"; condensed: true; enabled: root.enabled
             visible: !root.compact && root.mode !== "icons"
             x: root.mode === "beside" ? symbol.width + Theme.bar.WORD_GAP : (parent.width-width)/2

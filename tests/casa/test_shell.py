@@ -95,6 +95,25 @@ class ShellTests(WorkbenchFixture, unittest.TestCase):
                 Shell(**args)
         empty.close()
 
+    def test_changing_a_toolbar_choice_keeps_the_button_and_catalogue(self):
+        ctl, window, _ = self.make()
+        command = ctl.command('count')
+        button = self.find(window, 'tool_count')
+        changes = []
+        ctl.scaffold.catalogChanged.connect(lambda: changes.append('catalogue'))
+        command.toolbarValueChanged.connect(lambda: changes.append('choice'))
+        command.toolbarChoices = ['Report 10', 'A much longer report title']
+        APP.processEvents()
+        width = button.width()
+        for value in ('Report 10', 'A much longer report title', 'Report 10', 'Report 10', ''):
+            command.toolbarValue = value
+            APP.processEvents()
+            self.assertIs(self.find(window, 'tool_count'), button)
+            self.assertEqual(button.width(), width)
+            self.assertEqual(button.property('text'), value or command.label)
+            self.assertIn(value or command.text, button.property('faceTip'))
+        self.assertEqual(changes, ['choice'] * 4)
+
     def test_command_single_state(self):
         ctl, window, _ = self.make()
         command = ctl.command('count')

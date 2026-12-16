@@ -50,6 +50,26 @@ class WorkspaceTests(WorkbenchFixture, unittest.TestCase):
         self.ctl.select_page(key)
         wait()
 
+    def test_panel_parts_survive_hidden_preparation(self):
+        page = self.module('pages').Page
+        panels = [dict(PANELS[0], source=QUrl.fromLocalFile(str(FIXTURES / 'parts.qml')), flush=True)]
+        self.ctl, self.window, _ = self.make(
+            pages=[page(key, key.title(), PAGE) for key in ('two', 'three')],
+            extra_services={'panels': panels, 'workspaces': {k: WORKSPACES[k] for k in ('two', 'three')}})
+        wait(.4)
+        self.assertFalse(self.shown('leftPanel'))
+        self.page('three')
+        panel = self.find(self.window, 'leftPanel')
+        body = panel.property('flushItem')
+        for _ in range(2):
+            self.assertTrue(self.shown('panelSearch') and self.shown('panelApply'))
+            self.assertTrue(panel.property('faceItem').property('showJob'))
+            self.assertLess(self.find(self.window, 'panelSearch').mapToItem(body, QPointF()).y(), 0)
+            self.assertGreaterEqual(self.find(self.window, 'panelApply').mapToItem(body, QPointF()).y(), body.height())
+            self.page('two')
+            self.assertFalse(self.shown('panelSearch'))
+            self.page('three')
+
     def test_each_page_shows_its_own_panels_and_side_buttons(self):
         ctl, _window = self.open()
         self.assertEqual(ctl.scaffold.property('panelMemory'), 'page')

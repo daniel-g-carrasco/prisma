@@ -46,7 +46,7 @@ T.Popup {
     x: centered && parent ? Math.round((parent.width - width) / 2) : 0
     y: centered && parent ? Math.round((parent.height - height) / 2) : above ? -height - gap : (parent ? parent.height : 0) + gap
     readonly property real shown: revealer.shown
-    Reveal { id: revealer; item: root.contentItem }
+    Reveal { id: revealer }
     opacity: visible ? revealer.shown : 1
     function place() {
         // Placed whole before it shows, or Qt moves it after the first frame (Menu.qml does the same).
@@ -99,20 +99,17 @@ T.Popup {
     readonly property bool reachable: !parent || parent.enabled
     onReachableChanged: if (!reachable) close()
     onVisibleChanged: if (visible && !reachable) close()
-    onAboutToShow: { revealer.start(); place() }
+    onAboutToShow: { place(); revealer.start() }
     onClosed: { revealer.stop(); closedAt = Date.now() }
-    // the content slides with the frame (Menu.qml puts the same Translate on its list)
-    property Translate slide: Translate { y: revealer.slide }
-    function slideContent() {
+    function adoptContent() {
         if (background && background.adoptSoon) background.adoptSoon()
     }
-    onContentItemChanged: slideContent()
-    Component.onCompleted: slideContent()
+    onContentItemChanged: adoptContent()
+    Component.onCompleted: adoptContent()
     background: Surface { id: popupSurface
         Component.onCompleted: adoptSoon(); color: root.framed ? root.ground : "transparent"
         rounded: root.framed
         border.width: root.framed ? Theme.line.HAIR : 0; border.color: Theme.colors.line
-        transform: Translate { y: revealer.slide }
         property Item shadow: RectangularShadow { parent: popupSurface; anchors.fill: parent; z: -1
             radius: popupSurface.radius; blur: 16; spread: 0; offset: Qt.vector2d(0, 3); color: Theme.colors.popup_shadow }
         // R570: Qt's popup stops the hover, the clicks and the wheel, not the handlers behind it (a drag, a pinch)
@@ -137,20 +134,6 @@ T.Popup {
         }
     }
     T.Overlay.modal: ModalVeil { progress: revealer.shown }
-    // Daniel 27/11/2026 (Quotario: a revision note open, the export's error window came under it and the note covered
-    // its title, while the veil darkened only the table): what is not modal never stands over a modal window. When a
-    // modal window comes after it (its veil, ModalVeil, enters Qt's overlay) it closes; what opens over a window already
-    // there stays with it. Popup.qml, Menu.qml and ToolTip.qml keep the same rule.
     readonly property Item overlayLayer: T.Overlay.overlay
-    property int veilsAtOpen: 0
-    function closeUnderVeil() { if (root.visible && !root.modal && root.veilCount() > root.veilsAtOpen) root.close() }
-    function veilCount() { return overlayLayer ? overlayLayer.children.filter(c => c.objectName === "modalVeil").length : 0 }
-    property Connections veilCounter: Connections { target: root; function onAboutToShow() { root.veilsAtOpen = root.veilCount() } }
-    property Connections modalWatch: Connections {
-        target: root.visible && !root.modal ? root.overlayLayer : null
-        // a turn later: never while Qt is still laying the window into its overlay
-        function onChildrenChanged() { if (root.veilLater) root.veilLater.ask() }
-    }
-    // the overlay's children change also when this one leaves: the turn later is its own (Later), and goes with it
-    property Later veilLater: Later { onTriggered: root.closeUnderVeil() }
+    property PopupGuard popupGuard: PopupGuard { popup: root; layer: root.overlayLayer }
 }

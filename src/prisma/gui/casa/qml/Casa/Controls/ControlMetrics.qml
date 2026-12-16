@@ -3,10 +3,8 @@ import QtQuick
 import Casa.Theme
 
 QtObject {
-    // a menu of the kit about to open, with what it hangs from (Menu.qml): a note open elsewhere closes, as for a click
-    // outside, also when the menu came from the keys (Daniel 27/11/2026, NotePopup)
-    signal menuOpening(var opener)
-    readonly property real inset: Theme.space.S
+    signal popupOpening(var next)
+    readonly property real inset: Theme.layout.PAD
     readonly property var pageSize: ({properties: {width: 380, height: 700}})
     readonly property real pageLeast: Theme.size.READING
     readonly property var dialogSize: ({message: {width: 640}, compare: {width: 900, height: 660},
@@ -39,11 +37,17 @@ QtObject {
     readonly property real viewPlainWidth: 19 + 2 * Theme.space.S
     readonly property real fieldInset: Theme.space.M + 2
     readonly property int arrowDepth: 4
+    // Software clips in whole logical pixels, even at 2x. Snap shared edges, never
+    // the two neighbours' heights independently, so the stem cannot skip a scanline.
+    function movingEdge(offset, progress) {
+        return progress >= 1 ? offset : Math.round(offset * progress)
+    }
     readonly property real branchLine: 1.5
     readonly property real chevronBox: 20
-    // where the open arrow's point ends below the top of its box, its round end included (controls.py draws it
-    // down to 12.5 of 20 units with a 1.5 line): a line that leaves the point starts here (DataCell's twigs)
-    readonly property real chevronTip: chevronBox * 13.25 / 20
+    // Meet the centre of the round join of control:chevron-down (controls.py).
+    function branchTop(box) { return (box.height - chevronBox) / 2 + chevronBox * 12.5 / 20 }
+    readonly property color treeInk: Theme.colors.muted
+    readonly property real clipboardSize: 14
     readonly property var previewForm: ({formWidth: 350, previewWidth: 390, stackedBelow: 600, previewHeight: 340})
     readonly property real previewDialogWidth: previewForm.formWidth + previewForm.previewWidth + Theme.space.S + 2 * dialogPad
     readonly property real dialogPad: Theme.space.XL
@@ -86,10 +90,10 @@ QtObject {
     // about 1.5 s (measured against GTK 4 on lucciola, 22/11/2026: 0.21, 0.47, 0.64, 0.84, 0.96 of the way at 57, 157,
     // 257, 457, 785 ms; e^(-4t) gives 0.20, 0.47, 0.64, 0.84, 0.96)
     readonly property real coastFriction: 4
-    readonly property real titleLine: Theme.space.M + Theme.line.HAIR
-    readonly property real titleGap: Theme.space.XS + Theme.line.HAIR
-    readonly property real headPad: Theme.space.M
-    readonly property real cardMargin: Theme.space.L + Theme.line.HAIR
+    readonly property real titleLine: inset
+    readonly property real titleGap: inset
+    readonly property real headPad: inset
+    readonly property real cardMargin: inset
     // every bar's thumb (ScrollBar): at rest and under the pointer. GNOME (libadwaita 1.8) has 3 and 8 px: 4 keeps
     // the thumb on whole pixels, the same air at its two sides, in the 10 px lane and in a card's margin (R704)
     readonly property real marginThumb: Theme.space.XS
@@ -145,9 +149,6 @@ QtObject {
     readonly property int helpLines: 8
     readonly property real pointer: 10
     readonly property real toolPad: Theme.space.XS + 1
-    readonly property int menuReveal: 140
-    readonly property real menuSlide: 6
-    readonly property real menuStepMax: .15
     readonly property int tipEnter: 90
     readonly property int tipExit: 60
     readonly property int tipDelay: 700

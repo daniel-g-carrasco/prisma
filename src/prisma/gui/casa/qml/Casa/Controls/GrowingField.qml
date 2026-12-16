@@ -39,6 +39,7 @@ FocusScope {
     readonly property real wantedHeight: topRoom + bottomRoom + Math.max(1, area.lineCount) * lineHeight
     readonly property bool scrolls: wantedHeight > capHeight + 0.5
     signal accepted()
+    signal shortcutOverride(var event)
     signal keyPressed(var event)       // before the field's own keys: accept it to keep it from them
     signal textEdited()
     implicitWidth: Theme.size.READING / 2
@@ -114,6 +115,7 @@ FocusScope {
             Label { x: area.leftPadding; y: area.topPadding; width: area.availableWidth
                 text: area.placeholderText; color: area.placeholderTextColor; visible: !area.length && !area.preeditText
                 elide: Text.ElideRight }
+            Keys.onShortcutOverride: event => root.shortcutOverride(event)
             Keys.onPressed: event => {
                 if (textKeys.handle(event)) C.ContextMenu.menu.popup(area, 0, area.height)
                 if (event.accepted) return

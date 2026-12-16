@@ -15,9 +15,8 @@ Surface {
     // Allow long labels to use the row width at their own indentation.
     property bool wrapLabels: false
     property bool treeLines: true
-    readonly property color treePaper: Theme.colors.card
     // how far each level goes in (Meridiana: 20)
-    property real indentStep: Theme.space.L
+    property real indentStep: ControlMetrics.chevronBox
     // the air above and below the text of a row: the density chosen in the appearance settings (design.Rows)
     property real rowAir: Theme.rowAir
     // a single root (a total over everything) shown as a first row at the level of its children, without an arrow,
@@ -86,39 +85,50 @@ Surface {
         const node = flattened[index].node
         if (flattened[index].lead || !node.children || !node.children.length) return
         finishMotion()
-        const before = count
+        const before = flattened
         const next = expandedIds.slice()
         const at = next.indexOf(node.id)
         if (at < 0) next.push(node.id); else next.splice(at, 1)
         expandedIds = next
         if (currentIndex < 0) cursorId = node.id
-        unfoldBranch(index, count - before)
+        unfoldBranch(index, before)
     }
     // Daniel 10/12/2026, proposal 4 of 09/12/2026: the children of a branch opened grow from nought under it, the rows
     // below coming down with them; closing, the rows below come up over the gap. Theme.motion.FAST with EASE. The
     // rows are the new ones at once; a press or a key end the motion (finishMotion). Immediate with less motion and
     // for more rows than the view shows. `rowMotion: false` leaves it out.
     property bool rowMotion: true
+    readonly property bool rowMotionOn: rowMotion && !Theme.reducedMotion
+    onRowMotionOnChanged: if (!rowMotionOn) finishMotion()
+    onModelChanged: finishMotion()
+    onExpandedIdsChanged: finishMotion()
     property real unfold: 1
     property int arriveFirst: -1
     property int arriveLast: -1
     property int liftFrom: -1
-    property real liftHeight: 0
-    function unfoldBranch(index, change) {
+    // Keep only the presentation of the outgoing rows until their clips close.
+    // Selection and keyboard navigation already use the new flattened model.
+    property var departing: []
+    readonly property var painted: liftFrom >= 0 ? departing : flattened
+    readonly property int firstMoving: liftFrom >= 0 ? liftFrom : arriveFirst
+    readonly property int movingCount: liftFrom >= 0 ? departing.length - count : arriveLast - arriveFirst + 1
+    readonly property real extent: liftFrom >= 0 ? 1 - unfold : unfold
+    function unfoldBranch(index, before) {
+        const change = count - before.length
         const shown = Math.max(1, Math.ceil(view.height / rowHeight))
-        if (!rowMotion || Theme.reducedMotion || !root.visible || !change || Math.abs(change) > shown) return
+        if (!rowMotionOn || !root.visible || !change || Math.abs(change) > shown) return
         if (change > 0) { arriveFirst = index + 1; arriveLast = index + change }
-        else { liftFrom = index + 1; liftHeight = -change * rowHeight }
+        else { departing = before; liftFrom = index + 1 }
         unfolding.restart()
     }
     function finishMotion() {
-        if (arriveFirst < 0 && liftFrom < 0) return
+        if (!unfolding || (arriveFirst < 0 && liftFrom < 0)) return
         unfolding.stop()
-        unfold = 1; arriveFirst = -1; arriveLast = -1; liftFrom = -1; liftHeight = 0
+        unfold = 1; arriveFirst = -1; arriveLast = -1; liftFrom = -1; departing = []
         // the rows in their places now, not at the next frame: the press that ended the motion is released on them
         view.forceLayout()
     }
-    NumberAnimation { id: unfolding; target: root; property: "unfold"; from: 0; to: 1
+    NumberAnimation { id: unfolding; objectName: "unfoldingMotion"; target: root; property: "unfold"; from: 0; to: 1
         duration: Theme.motion.FAST; easing.type: Theme.motion.EASE; onFinished: root.finishMotion() }
     // A click on the arrow, or a double click on the row, opens or closes a turn later: opening rebuilds the rows, and
     // the area that took the click would be destroyed while it is still handling it (the process fell on Linux,
@@ -180,11 +190,11 @@ Surface {
     rounded: framed
     ListView { id: view; objectName: "surfaceScroll"; anchors.fill: parent; anchors.margins: root.frameThickness
         onMovementStarted: root.finishMotion()
-        anchors.rightMargin: root.innerLane ? root.frameThickness + Theme.size.SCROLLBAR : 0; clip: true; model: root.count; currentIndex: root.currentIndex
+        anchors.rightMargin: root.innerLane ? root.frameThickness + Theme.size.SCROLLBAR : 0; clip: true; model: root.painted.length; currentIndex: root.currentIndex
         onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
         delegate: MenuItem { id: treeRow; required property int index
             // Keep the visual slots on reorder. A retiring slot can briefly outlive its row.
-            readonly property var modelData: root.flattened[index] ?? ({node: {text: ""}, depth: 0})
+            readonly property var modelData: root.painted[index] ?? ({node: {text: ""}, depth: 0})
             readonly property bool opens: !modelData.lead && !!modelData.node.children && modelData.node.children.length > 0
             readonly property var amount: !root.amountsRight ? undefined
                 : root.amountsById?.[modelData.node.id] ?? modelData.node[root.amountRole]
@@ -193,17 +203,17 @@ Surface {
             readonly property real restHeight: root.wrapLabels && titleLabel.lineCount > 1
                     ? Math.max(root.rowHeight, Math.ceil(titleLabel.contentHeight) + root.rowAir)
                     : root.rowHeight
-            readonly property bool arriving: index >= root.arriveFirst && index <= root.arriveLast
-            height: arriving ? restHeight * root.unfold : restHeight
-            clip: arriving
-            // a property of the row, so that the software compositor sees it change and draws the step (Surface)
-            readonly property real lift: root.liftFrom >= 0 && index >= root.liftFrom ? root.liftHeight * (1 - root.unfold) : 0
-            transform: Translate { y: treeRow.lift }
+            readonly property int branchStep: index - root.firstMoving + 1
+            readonly property bool moving: root.firstMoving >= 0 && branchStep > 0 && branchStep <= root.movingCount
+            readonly property bool hinge: root.firstMoving >= 0 && branchStep === 0
+            implicitHeight: restHeight
+            height: moving ? ControlMetrics.movingEdge(restHeight, root.extent) : restHeight
+            clip: moving
             leftPadding: modelData.depth * root.indentStep + (root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) : 0)
             rightPadding: root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) + ControlMetrics.rowPad : Theme.space.XXS
             // a row that grows keeps its content where it rests, uncovered from the top (the foot's padding below
             // nought, so the content keeps the whole row's height inside the clip)
-            topPadding: 0; bottomPadding: arriving ? height - restHeight : 0
+            topPadding: 0; bottomPadding: moving ? height - restHeight : 0
             highlighted: root.multiSelect ? root.selectedIds.indexOf(modelData.node.id) >= 0
                                          : root.selectedId === modelData.node.id
             text: modelData.node.text
@@ -226,21 +236,25 @@ Surface {
                 model: treeRow.modelData.axes || []
                 delegate: TreeBranch {
                     required property int modelData
+                    readonly property bool tracing: (treeRow.moving || treeRow.hinge)
+                        && modelData >= (root.painted[root.firstMoving - 1]?.depth ?? 0)
+                    progress: tracing ? root.extent : 1
+                    step: tracing ? treeRow.branchStep : 0
+                    steps: tracing ? root.movingCount + 1 : 1
                     twig: modelData === treeRow.modelData.depth - 1
                     last: treeRow.modelData.last
                     x: treeRow.contentItem.x + (modelData - treeRow.modelData.depth) * root.indentStep
                        + arrowBox.width / 2 - ControlMetrics.branchLine / 2
                     y: modelData === treeRow.modelData.depth
-                       ? arrowBox.y + treeRow.contentItem.y + (arrowBox.height - ControlMetrics.chevronBox) / 2
-                         + ControlMetrics.chevronTip + Theme.space.S : 0
+                       ? arrowBox.y + treeRow.contentItem.y + ControlMetrics.branchTop(arrowBox) : 0
                     height: Math.max(0, treeRow.restHeight - y)
-                    ink: Theme.mix(root.treePaper, titleLabel.color, 0.3)
+                    ink: ControlMetrics.treeInk
                 }
             }
             contentItem: Row { id: line; spacing: Theme.space.XXS
                 Item { id: arrowBox; width: ControlMetrics.chevronBox; height: Math.min(parent.height, root.rowHeight)
                     opacity: line.parent.opens ? 1 : 0; anchors.top: parent.top
-                    Chevron { anchors.fill: parent; open: root.expandedIds.indexOf(modelData.node.id) >= 0 }     // R592
+                    Chevron { anchors.fill: parent; open: treeRow.hinge || root.expandedIds.indexOf(modelData.node.id) >= 0 }     // R592
                     MouseArea {
                         anchors.fill: parent; enabled: line.parent.opens
                         onClicked: {
@@ -255,9 +269,15 @@ Surface {
                 Label { id: titleLabel; text: modelData.node.text; enabled: root.enabled
                     anchors.verticalCenter: parent.verticalCenter
                     condensed: root.condensed
-                    width: Math.max(0, line.width - 20 - Theme.space.XXS - (figures.visible ? figures.implicitWidth + Theme.space.M : 0))
+                    width: Math.max(0, line.width - arrowBox.width - Theme.space.XXS - (figures.visible ? figures.implicitWidth + Theme.space.M : 0))
                     wrapMode: root.wrapLabels ? Text.Wrap : Text.NoWrap
                     elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight }
+                Loader {
+                    active: titleLabel.truncated && treeRow.hovered
+                    sourceComponent: Item {
+                        ToolTip { parent: treeRow; text: treeRow.text; visible: treeRow.hovered && !treeRow.pressed }
+                    }
+                }
                 Label { id: figures; visible: line.parent.amount !== undefined && line.parent.amount !== ""
                     text: visible ? line.parent.amount : ""; enabled: root.enabled; anchors.verticalCenter: parent.verticalCenter
                     condensed: root.condensed; font.features: {"tnum": 1}

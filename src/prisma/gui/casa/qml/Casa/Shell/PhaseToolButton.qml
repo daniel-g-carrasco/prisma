@@ -7,6 +7,9 @@ M.ToolButton {
     property bool primary: false
     // R396 deliberately removes the old primary emphasis from Calculate/Place.
     flat: true
+    padding: M.ControlMetrics.inset
+    topPadding: padding
+    bottomPadding: padding
     // G5 (Daniel 21/11/2026, «tipo AutoCAD»): the small form, the icon alone in a square of PhaseHeader.smallSize, the name
     // and the keys in the tooltip, which then always says them (docs/28-barra-piccola.md)
     readonly property bool small: mode === "small"
@@ -40,7 +43,7 @@ M.ToolButton {
     contentItem: Item {
         M.Icon { id: symbol; objectName: "phaseFaceIcon"; iconName: root.iconName
             width: root.large ? Theme.bar.ICON.under : root.small ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
-            x: root.small && root.inlineLabel ? Theme.space.XS - root.leftPadding
+            x: root.small && root.inlineLabel ? 0
                 : root.beside ? Math.round((parent.width-width-Theme.bar.WORD_GAP-word.implicitWidth)/2) : (parent.width-width)/2
             // the kit's soft stroke (Icon's own colour, docs/30-icone.md), also when the command is on or pressed
             y: root.mode==="under" ? (parent.height-height-word.implicitHeight-Theme.space.XXS)/2 : (parent.height-height)/2 }

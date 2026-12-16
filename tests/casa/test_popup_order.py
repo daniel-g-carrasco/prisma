@@ -23,7 +23,10 @@ Item { id: r; width: 900; height: 700
             contentItem: Text { text: "over the window" } }
   C.Dialog { id: second; objectName: "second"; parent: r; title: "Another"; rejectText: "Close" }
   function step(n) {
-    if (n === 1) { panel.open(); menu.popup(owner, 0, owner.height); tip.open() }
+    if (n === 1) panel.open()
+    if (n === 6) menu.popup(owner, 0, owner.height)
+    if (n === 7) tip.open()
+    if (n === 8) dialog.close()
     if (n === 2) dialog.open()
     if (n === 3) inner.open()
     if (n === 4) { dialog.close(); panel.open() }
@@ -79,11 +82,15 @@ class PopupOrderTests(unittest.TestCase):
             def shown(name):
                 return root.findChild(QObject, name).property('visible')
 
-            step(1)
-            self.assertEqual([shown(n) for n in ('panel', 'menu', 'tip')], [True, True, True])
-            step(2)
-            self.assertTrue(shown('dialog'))
-            self.assertEqual([shown(n) for n in ('panel', 'menu', 'tip')], [False, False, False])
+            # The three can no longer be shown together. Verify each one against the modal.
+            for number, name in ((7, 'tip'), (6, 'menu'), (1, 'panel')):
+                step(number)
+                self.assertEqual([n for n in ('panel', 'menu', 'tip') if shown(n)], [name])
+                step(2)
+                self.assertTrue(shown('dialog'))
+                self.assertFalse(any(shown(n) for n in ('panel', 'menu', 'tip')))
+                if name != 'panel':
+                    step(8)
             step(3)                         # opened over the window, with its veil already there: it stays
             for _ in range(20):
                 APP.processEvents()

@@ -49,9 +49,9 @@ QtObject {
         if (_casa_tokens.veil !== undefined) _casa_tokens.veil(window, source, colour)
     }
 
-    function tooltipLayout(text) {
+    function tooltipLayout(text, width, height, heading) {
         const currentRevision = root.revision
-        return _casa_tokens.tooltipLayout(text)
+        return _casa_tokens.tooltipLayout(text, width, height, heading)
     }
 
     function mix(a, b, share) {

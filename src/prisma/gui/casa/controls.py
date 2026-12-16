@@ -105,6 +105,15 @@ class IconProvider(QQuickImageProvider):
         if name.startswith('sign:'):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.fillPath(symbols.sign(name.removeprefix('sign:'), rect), color)
+        elif name == 'control:scissors':
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.scale(dimensions.width() / 14, dimensions.height() / 14)
+            pen = QPen(color, 1.3)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            for direction in (-1, 1):
+                painter.drawEllipse(QPointF(3, 7 + direction * 4.25), 2.15, 2.15)
+                painter.drawLine(QPointF(4.5, 7 + direction * 2.75), QPointF(13, 7 - direction * 5.25))
         elif name == 'control:grip':
             # Tiny antialiased circles have no opaque pixel at 100%. Snap each
             # dot's box too, with square two-pixel dots and rounded larger ones.
@@ -216,9 +225,34 @@ class IconProvider(QQuickImageProvider):
                 painter.setOpacity(color.alphaF())
                 renderer.render(painter, rect)
         painter.end()
+        if not name.startswith(('mark:', 'symbol:', 'field:', 'progress:')):
+            image = _centre_ink(image)
+        if name == 'panel-right':
+            image = image.flipped(Qt.Orientation.Horizontal)
         size.setWidth(dimensions.width())
         size.setHeight(dimensions.height())
         return image
+
+
+# Ignore the faint fringe of antialiasing but retain the second ink.
+_COVERAGE = bytes([0] * 64 + [1] * 192)
+
+
+def _centre_ink(image):
+    '''Translate by whole device pixels, preserving the original strokes.'''
+    mask = image.convertToFormat(QImage.Format.Format_Alpha8)
+    stride = mask.bytesPerLine()
+    w, h = mask.width(), mask.height()
+    data = bytes(mask.constBits())
+    pixels = b''.join(data[y:y + w] for y in range(0, len(data), stride)).translate(_COVERAGE)
+    cols = [x for x in range(w) if b'\1' in pixels[x::w]]
+    if not cols:
+        return image
+    top = pixels.find(b'\1') // w
+    bottom = pixels.rfind(b'\1') // w
+    dx = round((w - 1 - cols[0] - cols[-1]) / 2)
+    dy = round((h - 1 - top - bottom) / 2)
+    return image.copy(-dx, -dy, w, h) if dx or dy else image
 
 
 def install_controls(engine, options=None, *, resources: Resources,

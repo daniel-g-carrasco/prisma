@@ -45,6 +45,7 @@ class ColumnsController(QObject):
         self._scrollbar = 0
         self._manual = set()
         self._natural = {}
+        self._values = {}
 
     items = Property('QVariantList', lambda self: self._layout, notify=changed)
     allColumns = Property('QVariantList', lambda self: [asdict(c) for c in self._columns], notify=changed)
@@ -66,6 +67,7 @@ class ColumnsController(QObject):
         self._columns = values
         self._manual.clear()
         self._natural.clear()
+        self._values.clear()
         self._refresh()
         self.structureChanged.emit()
 
@@ -82,8 +84,12 @@ class ColumnsController(QObject):
         self._viewport, self._scrollbar = viewport_width, scrollbar_width
         visible = [c for c in self._columns if c.visible]
         caps = [float('inf') if c.max_width is None else c.max_width for c in visible]
-        widths = [max(c.minimum, min(cap, self._natural.get(c.key, c.preferred) if c.key not in self._manual
-                                     else c.preferred)) for c, cap in zip(visible, caps, strict=True)]
+        widths = []
+        for column, cap in zip(visible, caps, strict=True):
+            preferred = column.preferred
+            if column.key not in self._manual:
+                preferred = self._natural.get(column.key, preferred)
+            widths.append(max(column.minimum, self._values.get(column.key, 0), min(cap, preferred)))
         available = max(0, viewport_width - scrollbar_width)
         # a width given by hand stays as given, wider or narrower (Daniel 20/11/2026: the edge dragged did not follow
         # the pointer: the Description took back what the spare room lacked)
@@ -105,10 +111,12 @@ class ColumnsController(QObject):
         return rows
 
     @Slot('QVariantMap')
-    def set_natural_widths(self, widths):
-        """The measured widths of headings and values. Manual widths still take precedence."""
-        if self._natural != widths:
-            self._natural = widths
+    @Slot('QVariantMap', 'QVariantMap')
+    def set_natural_widths(self, widths, values=None):
+        """Manual widths override headings but must still fit numeric values."""
+        values = values or {}
+        if self._natural != widths or self._values != values:
+            self._natural, self._values = widths, values
             self._refresh()
 
     def _find(self, key):
