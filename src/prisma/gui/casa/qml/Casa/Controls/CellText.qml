@@ -55,13 +55,16 @@ Flickable {
     contentWidth: width
     contentHeight: Math.max(height, field.contentHeight+2*textTop)
     objectName: "cellText"
-    function open(position) {
+    function open(position, clickY) {
         cancelFlick()
         field.forceActiveFocus()
         field.deselect()
         field.cursorPosition = Math.max(0, Math.min(position, field.length))
         if (!editing) field.selectWord()
-        contentY = Math.max(0, Math.min(contentHeight - height, y - cellY))
+        // A fallback font can wrap the full document differently from the shortened preview.
+        const cursor = field.cursorRectangle
+        const shift = editing && clickY !== undefined ? cursor.y + cursor.height / 2 - clickY : 0
+        contentY = Math.max(0, Math.min(contentHeight - height, y - cellY + shift))
         field.ensureVisible()
     }
     Rectangle { parent: editor; anchors.fill: parent; color: editor.backgroundColor; z: -1 }

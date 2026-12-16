@@ -164,7 +164,11 @@ class RowExtension(QObject):
         if key not in self.natural:
             if len(self.natural) >= 1024:
                 self.natural.clear()
-            self.natural[key] = wrapped_preview(prefix, width, font, CELL_LINES)
+            preview, height = wrapped_preview(prefix, width, font, CELL_LINES)
+            if preview != prefix:
+                # The ellipsis can change the fallback font and line heights of the whole run.
+                _, height = wrapped_preview(preview, width, font, CELL_LINES)
+            self.natural[key] = preview, height
         return self.natural[key]
 
     @Slot(str, float, QFont, float, result=str)

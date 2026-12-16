@@ -128,7 +128,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -import QtQuick.Controls as C
 @@ -3,0 +3 @@
 +import QtQuick.Controls as QQC
-@@ -6,46 +6,107 @@
+@@ -6,46 +6,110 @@
 -// R21-F2: the field of many lines, on M.TextField's metrics (its ground, its radius, its focus and hover borders, its
 -// paddings, its colours and its placeholder); `bare` draws no ground, for a long text read in a page (a manual, a
 -// preview, a command to copy). It grows with its text; a page that must keep it in a given room puts it in an
@@ -227,13 +227,16 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    contentWidth: width
 +    contentHeight: Math.max(height, field.contentHeight+2*textTop)
 +    objectName: "cellText"
-+    function open(position) {
++    function open(position, clickY) {
 +        cancelFlick()
 +        field.forceActiveFocus()
 +        field.deselect()
 +        field.cursorPosition = Math.max(0, Math.min(position, field.length))
 +        if (!editing) field.selectWord()
-+        contentY = Math.max(0, Math.min(contentHeight - height, y - cellY))
++        // A fallback font can wrap the full document differently from the shortened preview.
++        const cursor = field.cursorRectangle
++        const shift = editing && clickY !== undefined ? cursor.y + cursor.height / 2 - clickY : 0
++        contentY = Math.max(0, Math.min(contentHeight - height, y - cellY + shift))
 +        field.ensureVisible()
 +    }
 +    Rectangle { parent: editor; anchors.fill: parent; color: editor.backgroundColor; z: -1 }
@@ -2756,7 +2759,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        if (model === saved.source && rows.activeFocus)
 +            openText(model.rowForKey(saved.key), columnItems.findIndex(c=>c.key === saved.column), saved.position)
 +    }
-+    function openText(row, column, position) {
++    function openText(row, column, position, clickY) {
 +        if (!model || !state || row < 0 || column < 0 || column >= columnItems.length) return
 +        let cell = rows.itemAtCell(Qt.point(column, row))
 +        if (!cell) {
@@ -2784,7 +2787,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        editor.backgroundColor = editor.editing ? Theme.colors.card : cell.color
 +        insertionKey = editor.editing && materializeNewRow && isNewRow && isNewRow(editKey) ? editKey : ""
 +        insertionColumn = columnItems[column].key
-+        editor.visible = true; editor.open(position || 0)
++        editor.visible = true; editor.open(position || 0, clickY)
 +        if (editor.editing && editor.alignRight) editor.field.selectAll()
 +    }
 +    function requestSort(key) {
@@ -3194,7 +3197,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    root.toggleRequested(key)
 +                else if (root.isNewRow && root.isNewRow(key)) {
 +                    if (root.cellEditable(at.y, at.x)) root.openText(at.y, at.x, 0)
-@@ -334,37 +1022,237 @@
+@@ -334,37 +1022,238 @@
 -                onTapped: if (!root.selectOnPress) root.select(row.source, tap.point.modifiers)
 -                onDoubleTapped: root.rowDoubleClicked(row.source)
 -            }
@@ -3270,7 +3273,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                const rendered = cell.renderedText()
 +                const hit = textTools.hit(rendered, cell.textItem.width, root.font, root.wholeText, p.x, p.y, cell.metadata.numeric)
 +                const full = root.model.fullText(root.model.rowKey(at.y), root.columnItems[at.x].key)
-+                root.openText(at.y, at.x, root.wholeText ? hit : textTools.fullPosition(full, rendered, hit))
++                root.openText(at.y, at.x, root.wholeText ? hit : textTools.fullPosition(full, rendered, hit),
++                              root.wholeText ? p.y + cell.textItem.y : undefined)
 +            }
 +        }
 +    }

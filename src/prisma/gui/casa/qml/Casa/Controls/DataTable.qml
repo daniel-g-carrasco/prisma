@@ -629,7 +629,7 @@ Surface {
         if (model === saved.source && rows.activeFocus)
             openText(model.rowForKey(saved.key), columnItems.findIndex(c=>c.key === saved.column), saved.position)
     }
-    function openText(row, column, position) {
+    function openText(row, column, position, clickY) {
         if (!model || !state || row < 0 || column < 0 || column >= columnItems.length) return
         let cell = rows.itemAtCell(Qt.point(column, row))
         if (!cell) {
@@ -657,7 +657,7 @@ Surface {
         editor.backgroundColor = editor.editing ? Theme.colors.card : cell.color
         insertionKey = editor.editing && materializeNewRow && isNewRow && isNewRow(editKey) ? editKey : ""
         insertionColumn = columnItems[column].key
-        editor.visible = true; editor.open(position || 0)
+        editor.visible = true; editor.open(position || 0, clickY)
         if (editor.editing && editor.alignRight) editor.field.selectAll()
     }
     function requestSort(key) {
@@ -1057,7 +1057,8 @@ Surface {
                 const rendered = cell.renderedText()
                 const hit = textTools.hit(rendered, cell.textItem.width, root.font, root.wholeText, p.x, p.y, cell.metadata.numeric)
                 const full = root.model.fullText(root.model.rowKey(at.y), root.columnItems[at.x].key)
-                root.openText(at.y, at.x, root.wholeText ? hit : textTools.fullPosition(full, rendered, hit))
+                root.openText(at.y, at.x, root.wholeText ? hit : textTools.fullPosition(full, rendered, hit),
+                              root.wholeText ? p.y + cell.textItem.y : undefined)
             }
         }
     }
