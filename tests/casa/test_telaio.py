@@ -41,7 +41,7 @@ def copy_kit(root):
     shutil.copytree(_setup.ROOT / casa, root / casa, ignore=shutil.ignore_patterns('__pycache__'))
     shutil.copytree(_setup.ROOT / 'po/casa', root / 'po/casa')
     for name in ('kit-sources.json', 'kit-deviazioni.md', 'tests/casa/source-snapshot.zip',
-                 'tests/casa/source_check.py', 'tests/casa/__init__.py', *COPIED_TOOLS):
+                 'tests/casa/source_check.py', 'tests/casa/__init__.py', 'tools/compile_po.py', *COPIED_TOOLS):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(_setup.ROOT / name, target)
@@ -446,10 +446,12 @@ class TelaioTests(unittest.TestCase):
             again = run_tool(root, 'refresh_telaio.py', '--check')
             self.assertEqual((0, 'Casa provenance is up to date.'), (again.returncode, again.stdout.strip()))
 
-            arrow = casa / 'qml/Casa/Controls/Arrow.qml'         # equal to Meridiana: nobody wrote why it would differ
-            arrow.write_bytes(arrow.read_bytes() + b'// changed here\n')
+            inventory = json.loads(records[0].read_text(encoding='utf8'))
+            unchanged = next(row['file'] for row in inventory['telaio']['files'] if not row.get('reason'))
+            control = casa / 'qml' / 'Casa' / unchanged
+            control.write_bytes(control.read_bytes() + b'// changed here\n')
             refused = run_tool(root, 'refresh_telaio.py')
             self.assertEqual(2, refused.returncode, refused)
-            self.assertIn('to do by hand: difference without a reason in kit-sources.json: Controls/Arrow.qml',
+            self.assertIn(f'to do by hand: difference without a reason in kit-sources.json: {unchanged}',
                           refused.stdout)
             self.assertEqual(before, [path.read_bytes() for path in records])

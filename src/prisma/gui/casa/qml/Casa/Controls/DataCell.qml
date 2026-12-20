@@ -25,11 +25,14 @@ Rectangle {
     readonly property bool growing: row >= table.growFirst && row <= table.growLast
     readonly property real restHeight: growing ? table.growTargets[table.growKeys[row - table.growFirst]] ?? table.rowHeight : height
     clip: growing || table.wholeText
-    transform: Translate { y: table.closeFrom >= 0 && cell.row >= table.closeFrom ? table.closeShift : 0 }
+    readonly property real rowShift: table.closeFrom >= 0 && row >= table.closeFrom ? table.closeShift : 0
+    transform: Translate { y: cell.rowShift }
     // The expander: what is drawn and what is clicked come from one geometry (Daniel 27/11/2026: the areas «nei posti
     // giusti»). Its sensitive area is the arrow's box with the same margin on each side, as tall as the row; DataTable's
     // pointer asks onExpander() for the click and the hand, and a host that draws beside the arrow stops at expanderLeft.
     readonly property bool folding: hasExpander && !expanded && row === table.closeFrom - 1 && table.closingBranch
+    // A visible position can alternate between branch and leaf on every press.
+    readonly property bool reuseBranch: column === 0 && !table.rowMotion && table.treeLines
     readonly property bool hasExpander: column === 0 && (kind === 1 || kind === 2)
     readonly property real expanderMargin: 3
     readonly property real expanderLeft: expander.x - expanderMargin
@@ -38,18 +41,25 @@ Rectangle {
     function onExpander(x) { return hasExpander && x >= expanderLeft && x < expanderRight }
     // the tree of a row's leaves (DataTable.treeLines): asked again when rows come or go (treeRevision), as a row that comes or
     // goes changes which leaf is the last; the row below from its cell, only for a leaf or an open row
-    readonly property var tree: {
-        table.treeRevision
+    // A number, compared by value: every layout of the view (a scroll that loads a row) asks again, and a new object
+    // at each answer redrew every contour of the view even when nothing had changed (Daniel 18/12/2026, fluidity).
+    // Bit 0 leaf, bit 1 opens, bit 2 last, bit 3 the row below not known yet.
+    readonly property int treeShape: {
         const leaf = !pooled && column === 0 && table.treeLines && kind === 0 && depth > 0
         const opens = !pooled && column === 0 && table.treeLines && hasExpander && expanded
-        if (!leaf && !opens) return ({leaf: false, opens: false, last: false})
+        if (!leaf && !opens) return 0
+        // Only a live contour needs to ask again about the next row.
+        table.treeRevision
         const below = table.rowDecorOf(row + 1)
-        if (below === null) return ({leaf: leaf, last: null, opens: opens && kind === 1})
+        if (below === null) return (leaf ? 1 : 0) | (opens && kind === 1 ? 2 : 0) | 8
         const belowDepth = below < 0 ? -1 : (below >> 1) & 127
-        return ({leaf: leaf, last: leaf && belowDepth < depth,
-                 opens: opens && below >= 0 && ((below >> 8) & 3) === 0 && belowDepth === depth + 1})
+        return (leaf ? 1 : 0) | (opens && below >= 0 && ((below >> 8) & 3) === 0 && belowDepth === depth + 1 ? 2 : 0)
+             | (leaf && belowDepth < depth ? 4 : 0)
     }
+    readonly property var tree: ({leaf: (treeShape & 1) !== 0, opens: (treeShape & 2) !== 0,
+                                  last: treeShape & 8 ? null : (treeShape & 4) !== 0})
     // the stem's axis: the open arrow's point, the middle of its box
+    readonly property bool turning: !pooled && table.branchMotion.row === row
     readonly property real stemX: expander.x + expander.width / 2
     readonly property real twigY: height / 2
     property string clipboardIcon: ""
@@ -57,6 +67,7 @@ Rectangle {
     readonly property real textEnd: width - trailingAccessory - table.trailingRoom(column, hasExpander)
     Loader {
         active: !cell.pooled && cell.column === table.clipboardColumn && cell.clipboardIcon !== ""
+        visible: x >= cell.lead && cell.height >= height
         x: cell.textEnd + Theme.space.XS
         y: cell.expanderMiddle - height / 2
         width: ControlMetrics.clipboardSize; height: width
@@ -91,19 +102,30 @@ Rectangle {
         visible: cell.tree.leaf || cell.tree.opens || cell.folding }
     Rectangle { x: table.frameThickness; width: 3; height: parent.height; color: Theme.colors.accent; visible: cell.selected && cell.column === 0 }
     Loader {
-        active: cell.tree.opens || cell.tree.leaf || cell.folding
+        id: branchSlot
+        // Immediate tables replace the contents of the same visible cells. Keep
+        // one contour per first-column delegate, including while it is pooled.
+        readonly property bool needed: cell.tree.opens || cell.tree.leaf || cell.folding
+        active: needed || cell.reuseBranch
+        visible: needed
         x: cell.stemX - table.treeLine / 2
         y: cell.tree.opens || cell.folding ? expander.y + ControlMetrics.branchTop(expander) : 0
         // Clip the final contour during growth, like the text. Do not bend it again on every frame.
         height: cell.restHeight - y
         sourceComponent: TreeBranch {
             id: contour
-            twig: cell.tree.leaf
+            scrollContent: table.view.contentItem
+            scrollBase: table.branchBase
+            // While hidden keep the common leaf ready for the next expansion.
+            twig: cell.tree.leaf || !branchSlot.needed
             readonly property bool unfolding: table.growFirst >= 0
                 && (cell.growing || (cell.tree.opens && cell.row === table.growFirst - 1))
-            progress: cell.folding ? 1 - table.closeProgress : unfolding ? table.growProgress : 1
-            step: unfolding ? cell.row - table.growFirst + 1 : 0
-            steps: cell.folding ? table.closingRows.length + 1 : unfolding ? table.growKeys.length + 1 : 1
+            readonly property int distance: cell.row - table.branchMotion.row
+            readonly property bool tracing: table.branchMotion.row >= 0 && (cell.turning ||
+                (table.branchMotion.opening && distance > 0 && distance <= table.branchMotion.count && cell.tree.leaf))
+            progress: tracing ? table.branchMotion.length : cell.folding ? 1 - table.closeProgress : unfolding ? table.growProgress : 1
+            step: tracing ? distance : unfolding ? cell.row - table.growFirst + 1 : 0
+            steps: tracing ? table.branchMotion.count + 1 : cell.folding ? table.closingRows.length + 1 : unfolding ? table.growKeys.length + 1 : 1
             // Keep the loaded contour while the neighbour is temporarily pooled. Do not fetch
             // a second copy of every row's decoration during a layout or model reset.
             last: false
@@ -115,6 +137,12 @@ Rectangle {
             }
             ink: table.treeInk
         }
+    }
+    readonly property bool numeric: {
+        if (!table.cellNumeric || pooled || !table.model) return metadata.numeric
+        table.treeRevision
+        display
+        return table.cellNumeric(table.model.rowKey(row), metadata.key) ?? metadata.numeric
     }
     readonly property var action: {
         if (!table.cellAction || pooled || !table.model) return null
@@ -140,13 +168,16 @@ Rectangle {
         active: !!cell.action || cell.inlineStatus
         readonly property real available: Math.max(0, cell.width - cell.lead)
         readonly property real command: ControlMetrics.rowCommandWidth(available)
+        // beside the first line of a wrapped row (whole text), where the row's text begins
+        readonly property real line: table.wholeText ? Math.min(cell.height, table.rowHeight) : cell.height
         x: cell.lead + (cell.inlineStatus ? command : 0)
-        y: ControlMetrics.rowButtonTop(cell.height)
-        height: ControlMetrics.rowButtonHeight(cell.height)
+        y: ControlMetrics.rowButtonTop(line)
+        height: ControlMetrics.rowButtonHeight(line)
         width: cell.inlineStatus ? Math.min(ControlMetrics.viewArrow, available)
                : cell.action?.choices ? Math.min(available, command + ControlMetrics.viewArrow)
                : Math.min(available, ControlMetrics.rowButtonSide)
         sourceComponent: cell.inlineStatus ? statusDot : cell.progress ? progressRing
+                         : cell.action?.check !== undefined ? table.rowCheck
                          : cell.action?.choices ? splitAction : plainAction
     }
     Component {
@@ -220,22 +251,26 @@ Rectangle {
         color: Theme.colors.text
         textFormat: Text.PlainText
         wrapMode: table.wholeText ? Text.Wrap : Text.NoWrap
-        horizontalAlignment: cell.metadata.numeric ? Text.AlignRight : Text.AlignLeft
+        horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
         // Keep the entire value available for native measurement even if
         // the host supplies its own shortening function for prose.
         text: table.wholeText ? table.previewText(cell.contentText, width)
-             : cell.metadata.numeric ? String(cell.display) : table.elideText
+             : cell.numeric ? String(cell.display) : table.elideText
             ? table.cutText(String(cell.display), width, font, cell.metadata.elide) : String(cell.display).replace(/\s+/g, " ").trim()
-        readonly property real requiredWidth: !cell.pooled && cell.metadata.numeric && implicitWidth > width
+        readonly property real requiredWidth: !cell.pooled && cell.numeric && implicitWidth > width
             ? implicitWidth + margins : 0
         onRequiredWidthChanged: if (requiredWidth > 0) table.fitNumber(cell.metadata.key, requiredWidth)
-        elide: table.wholeText || (!cell.metadata.numeric && table.elideText) || cell.metadata.elide === "none" ? Text.ElideNone
+        elide: table.wholeText || (!cell.numeric && table.elideText) || cell.metadata.elide === "none" ? Text.ElideNone
                : cell.metadata.elide === "middle" ? Text.ElideMiddle : Text.ElideRight
     }
     Loader { id: expander; x: parent.width-20; width: 14; height: 14
         y: table.wholeText ? label.y + (table.fontLineHeight-height)/2 : (cell.restHeight-height)/2
-        active: cell.hasExpander
-        sourceComponent: Chevron { open: cell.expanded || cell.folding; color: table.treeInk }
+        active: cell.hasExpander || cell.reuseBranch
+        visible: cell.hasExpander
+        sourceComponent: Chevron {
+            open: cell.expanded || cell.folding; color: table.treeInk
+            progress: cell.turning ? table.branchMotion.angle : open ? 1 : 0
+        }
     }
     // Plain-text spans are painted behind the unchanged Text. No user data is
     // ever interpreted as markup. Build them only while search is active.

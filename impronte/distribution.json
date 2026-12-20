@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "group": "distribution",
+  "upstream_version": "9b2caa3419d37af406def3b18356303bc2094b36",
+  "mappings": [
+    [
+      "comune/src/app/updates.py",
+      "src/prisma/app/updates.py"
+    ],
+    [
+      "comune/src/app/minisign.py",
+      "src/prisma/app/minisign.py"
+    ],
+    [
+      "comune/tools/flatpak_repo_files.py",
+      "tools/flatpak_repo_files.py"
+    ],
+    [
+      "comune/tests/test_updates.py",
+      "tests/test_updates.py"
+    ],
+    [
+      "comune/tests/test_minisign.py",
+      "tests/test_minisign.py"
+    ],
+    [
+      "comune/tests/test_tool_flatpak_repo_files.py",
+      "tests/test_tool_flatpak_repo_files.py"
+    ]
+  ],
+  "replacements": [],
+  "files": [
+    {
+      "source": "comune/src/app/minisign.py",
+      "target": "src/prisma/app/minisign.py",
+      "sha256": "c28cea775dabd1b9c6a7b019f9078fd0a3c045426151e870fb25840ffd1763bb",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "comune/src/app/updates.py",
+      "target": "src/prisma/app/updates.py",
+      "sha256": "5ed3962bbcfc8d7d6ba1a93a74aee157ecf541cb80c3172921f66af1f470d060",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "comune/tests/test_minisign.py",
+      "target": "tests/test_minisign.py",
+      "sha256": "19021723e3804c9c51674e206d342997b197b69485be1a0fa8cec7c164247335",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "comune/tests/test_tool_flatpak_repo_files.py",
+      "target": "tests/test_tool_flatpak_repo_files.py",
+      "sha256": "abd2066c87038489a318a2af78194ace99da0a1e44f1c674e025fee5cf4854f4",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "comune/tests/test_updates.py",
+      "target": "tests/test_updates.py",
+      "sha256": "faa9e411ecadd8b5f433d2edd67f16c316f59c6a008fbca1a7e055a03a148288",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "comune/tools/flatpak_repo_files.py",
+      "target": "tools/flatpak_repo_files.py",
+      "sha256": "d9f499c15d0455787661582042cdf8b60bcd814c6840c6b9c10cd6dfa4c0ac96",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    }
+  ]
+}

@@ -42,10 +42,14 @@ Surface {
     // R637: the bar in the margin of the card at the page's right (M.ScrollBar.inMargin), and the page as
     // wide as it is (M.PanelPage); otherwise its lane is kept inside the page (R100)
     property bool barInMargin: false
+    // A page whose content meets its sides (Meridiana's results, Daniel 18/12/2026: the charts' section edge to edge of
+    // the card): the page as wide as it is, and the bar in its own right margin over it (the content keeps that margin
+    // free; only the lines and the tables that meet the edge pass under it)
+    property bool barOverContent: false
     // Keep the content centred when the bar uses an internal lane, even while the bar is hidden.
     property bool balanceLane: false
     readonly property bool usesMargin: barInMargin && !edgeToEdge
-    readonly property real lane: usesMargin ? 0 : Theme.size.SCROLLBAR
+    readonly property real lane: usesMargin || barOverContent ? 0 : Theme.size.SCROLLBAR
     readonly property bool keepsHeads: keepHeads
     function keepHead(section) { heads.keep(section) }
     function dropHead(section) { heads.drop(section) }
@@ -70,7 +74,8 @@ Surface {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         C.ScrollBar.vertical: ScrollBar { id: bar; fades: false; parent: root; flickable: view
-            inMargin: root.usesMargin; x: view.width; height: root.height }
+            inMargin: root.usesMargin || root.barOverContent; x: root.barOverContent ? root.width - width : view.width
+            height: root.height }
         Column {
             id: page
             x: root.leftMargin + (root.balanceLane ? root.lane : 0)

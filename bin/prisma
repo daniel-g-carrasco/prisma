@@ -1,6 +1,23 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-export PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
-exec python -m prisma "$@"
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ "$prefix" = /app ]; then
+    PYTHONPATH=/app/lib/prisma/src
+    for site in /app/lib/python*/site-packages; do
+        if [ -d "$site" ]; then
+            PYTHONPATH="$site:$PYTHONPATH"
+            qt="$site/PySide6/Qt"
+        fi
+    done
+    export PYTHONPATH
+    export LD_LIBRARY_PATH="$qt/lib:/app/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export QT_PLUGIN_PATH="$qt/plugins"
+    export QT_QPA_PLATFORM_PLUGIN_PATH="$qt/plugins/platforms"
+    export QML2_IMPORT_PATH="$qt/qml"
+    export QML_IMPORT_PATH="$qt/qml"
+    export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+else
+    export PYTHONPATH="$prefix/src${PYTHONPATH:+:$PYTHONPATH}"
+fi
+exec python3 -m prisma "$@"

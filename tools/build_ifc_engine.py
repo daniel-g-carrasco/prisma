@@ -59,15 +59,30 @@ def stage(source, root):
         target.write_bytes(source.read(entry))
 
 
+def verify(root, wheel):
+    """Compare every installed module and resource, including the license, with the pinned tree."""
+    expected = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
+    expected[f"{PACKAGE}-{VERSION}.dist-info/licenses/LICENSE"] = expected.pop("LICENSE")
+    with zipfile.ZipFile(wheel) as actual:
+        files = actual.namelist()
+        payload = [p for p in files if ".dist-info/" not in p or "/licenses/" in p]
+        if sorted(payload) != sorted(expected) or any(
+            actual.read(name) != path.read_bytes() for name, path in expected.items()
+        ):
+            raise ValueError("The engine payload differs from the pinned tree")
+    print(f"Verified {len(expected)} upstream files at {REVISION}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path, help="Meridiana checkout containing the required revision")
     parser.add_argument("--out", type=Path, default=Path("dist"), help="wheel output directory")
+    parser.add_argument("--check", action="store_true", help="compare an existing wheel with Git")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     wheel_name = f"{PACKAGE}-{VERSION}-py3-none-any.whl"
     wheel = args.out.resolve() / wheel_name
-    if wheel.exists():
+    if wheel.exists() and not args.check:
         parser.error(f"{wheel_name} already exists. Choose another output directory.")
     try:
         archive = subprocess.check_output([
@@ -80,6 +95,9 @@ def main():
         root = Path(temp)
         with zipfile.ZipFile(io.BytesIO(archive)) as source:
             stage(source, root)
+        if args.check:
+            verify(root, wheel)
+            return
         (root / "pyproject.toml").write_text(METADATA.format(version=VERSION), encoding="utf-8")
         subprocess.run(
             [sys.executable, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", str(root), str(root)],

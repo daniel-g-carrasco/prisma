@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtSvg import QSvgRenderer
 
+from .ink import centre_ink, crop_ink, paint_badge
 from .resources import Resources
 from .style import symbols
 from .style.icons import svg
@@ -102,7 +103,9 @@ class IconProvider(QQuickImageProvider):
             return image
         painter = QPainter(image)
         rect = QRectF(0, 0, dimensions.width(), dimensions.height())
-        if name.startswith('sign:'):
+        if name.startswith('badge:'):
+            paint_badge(painter, rect, name.removeprefix('badge:'), color)
+        elif name.startswith('sign:'):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.fillPath(symbols.sign(name.removeprefix('sign:'), rect), color)
         elif name == 'control:scissors':
@@ -225,34 +228,15 @@ class IconProvider(QQuickImageProvider):
                 painter.setOpacity(color.alphaF())
                 renderer.render(painter, rect)
         painter.end()
-        if not name.startswith(('mark:', 'symbol:', 'field:', 'progress:')):
-            image = _centre_ink(image)
+        if len(parts) > 4 and parts[4] == 'ink':
+            image = crop_ink(image)
+        elif not name.startswith(('mark:', 'symbol:', 'field:', 'progress:')):
+            image = centre_ink(image)
         if name == 'panel-right':
             image = image.flipped(Qt.Orientation.Horizontal)
-        size.setWidth(dimensions.width())
-        size.setHeight(dimensions.height())
+        size.setWidth(image.width())
+        size.setHeight(image.height())
         return image
-
-
-# Ignore the faint fringe of antialiasing but retain the second ink.
-_COVERAGE = bytes([0] * 64 + [1] * 192)
-
-
-def _centre_ink(image):
-    '''Translate by whole device pixels, preserving the original strokes.'''
-    mask = image.convertToFormat(QImage.Format.Format_Alpha8)
-    stride = mask.bytesPerLine()
-    w, h = mask.width(), mask.height()
-    data = bytes(mask.constBits())
-    pixels = b''.join(data[y:y + w] for y in range(0, len(data), stride)).translate(_COVERAGE)
-    cols = [x for x in range(w) if b'\1' in pixels[x::w]]
-    if not cols:
-        return image
-    top = pixels.find(b'\1') // w
-    bottom = pixels.rfind(b'\1') // w
-    dx = round((w - 1 - cols[0] - cols[-1]) / 2)
-    dy = round((h - 1 - top - bottom) / 2)
-    return image.copy(-dx, -dy, w, h) if dx or dy else image
 
 
 def install_controls(engine, options=None, *, resources: Resources,
@@ -288,7 +272,8 @@ def install_controls(engine, options=None, *, resources: Resources,
         engine.addImageProvider('casa', provider)
         engine._casa_icons = provider
         engine._casa_resources = provider._resources
-    from . import text_editing, wheel_clock
+    from . import preview_drag, text_editing, wheel_clock
+    preview_drag.install(engine)
     wheel_clock.install(engine)
     text_editing.install(engine, translate=translate)
     return tokens

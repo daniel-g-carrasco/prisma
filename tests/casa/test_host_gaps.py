@@ -15,6 +15,20 @@ class HostGaps(WorkbenchFixture, unittest.TestCase):
     def status_button(self, window, name):
         return self.find(window, name)
 
+    def test_viewer_leaves_file_once_and_cannot_create_documents(self):
+        viewer = self.module('files').ReadOnlyDocuments(lambda path: {'status': 'success'})
+        ctl, window, _ = self.make(service=viewer)
+        ctl.show_view('file')
+        until(lambda: self.find(window, 'fileNav_back') is not None)
+        closed = []
+        ctl.scaffold.filePage.closed.connect(lambda: closed.append(ctl.activeView))
+        self.find(window, 'fileNav_back').click()
+        self.assertEqual(closed, ['pages'])
+        ctl.show_view('file')
+        self.assertFalse(self.find(window, 'fileNav_new').isEnabled())
+        ctl.scaffold.filePage.back()
+        self.assertEqual(closed, ['pages', 'pages'])
+
     def test_b_a_failed_open_in_a_viewer_offers_no_save_as(self):
         files = self.module('files')
         reader = {'result': {'status': 'error', 'message': 'Synthetic file not readable'}}

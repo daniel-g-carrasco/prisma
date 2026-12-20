@@ -42,9 +42,33 @@ class TreeSelectionTest(WorkbenchFixture, unittest.TestCase):
         Page = self.module("pages").Page
         _ctl, window, _theme = self.make(pages=[Page("one", "Tree", QUrl.fromLocalFile(str(source)))])
         until(lambda: self.find(window, "stateTree") is not None)
+        self.theme = _theme
         self.window, self.tree = window, self.find(window, "stateTree")
         self.activations = []
         self.tree.activated.connect(lambda node: self.activations.append(variant(node)["id"]))
+
+    def test_motion_preference_keeps_the_same_view_and_row(self):
+        self.open_tree()
+        until(lambda: any(i.objectName() == "treeBranch" for i in walk(self.tree)))
+        row = self.row("selected")
+        for reduced in (True, False, True, False):
+            self.theme.configure({"reducedMotion": reduced})
+            QTest.qWait(40)
+            self.assertIs(self.row("selected"), row)
+            self.assertEqual(self.tree.property("count"), 6)
+
+    def test_compact_tree_keeps_bends_clear_and_reuses_stems(self):
+        self.open_tree(SCENE.replace("anchors.fill: parent", "anchors.fill: parent; indentStep: 10"))
+        tree = self.tree
+        until(lambda: any(i.objectName() == "treeBranch" for i in walk(tree)))
+        twig = next(i for i in walk(tree) if i.objectName() == "treeBranch" and i.property("twig"))
+        self.assertGreater(tree.property("levelStep"), twig.property("bend") + 4 + twig.property("line"))
+        self.assertTrue(next(i for i in walk(tree) if i.objectName() == "surfaceScroll").property("reuseItems"))
+        # A new set of equal-length axis lists must not destroy the live branch objects.
+        branches = [i for i in walk(tree) if i.objectName() == "treeBranch"]
+        tree.setProperty("expandedIds", ["earlier", "branch", "root"])
+        QTest.qWait(40)
+        self.assertEqual(branches, [i for i in walk(tree) if i.objectName() == "treeBranch"])
 
     def row(self, identifier):
         return next(item for item in walk(self.tree) if item.property("highlighted") is not None

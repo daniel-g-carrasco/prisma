@@ -114,6 +114,8 @@ Surface {
                 }
                 TextActions { id: descriptionCopy; target: slot; readOnly: true; wholeText: textEditing.plainHtml(slot.info.tip || ""); copyLabel: textEditing.labels.description }
                 C.ContextMenu.menu: TextMenu { actions: descriptionCopy }
+                function openTextMenu(x, y) { const menu = C.ContextMenu.menu; if (!menu.visible) menu.popup(slot, x, y) }
+                ContextTap { onRequested: position => slot.openTextMenu(position.x, position.y) }
                 HoverHandler { id: hover }
                 ToolTip { visible: hover.hovered && !!slot.info.tip; text: slot.info.tip || "" }
             }

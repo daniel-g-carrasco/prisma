@@ -1,24 +1,51 @@
 import QtQuick
-import QtQuick.Layouts
 import Casa.Controls as C
 import Casa.Theme
-RowLayout {
+
+Row {
+    id: previewBar
     required property Item preview
     property var labels: ({})
-    id: previewBar
     objectName: "exportPreviewBar"
     visible: preview.count > 0
-    spacing: Theme.space.XS
-    C.CopyLabel {
+    // things of a card's title bar: a control high, the bar's gap between two (ControlMetrics.headGap)
+    spacing: C.ControlMetrics.headGap
+
+    readonly property int total: preview.total || preview.count
+    readonly property var pageWords: (labels.pageOf || "").replace("{total}", total).split("{n}")
+    readonly property real titleBaseline: parent?.cardTitleBaseline >= 0 ? parent.cardTitleBaseline - y : -1
+
+    FontMetrics { id: entryMetrics; font: pageEntry.font }
+    FontMetrics { id: labelMetrics; font: beforePage.font }
+    component PreviewLabel: C.CopyLabel {
+        height: Theme.size.CONTROL
+        verticalAlignment: Text.AlignTop
+        topPadding: pageEntry.baselineOffset - labelMetrics.ascent
+        textStyle: "secondary"
+    }
+
+    PreviewLabel {
+        id: beforePage
         objectName: "exportPageNumber"
-        textStyle: "secondary"; color: Theme.colors.muted; elide: Text.ElideRight
-        text: preview.count > 0 ? (previewBar.labels.pageOf || "").replace("{n}", preview.currentPage).replace("{total}", preview.total || preview.count) : ""
+        color: Theme.colors.muted
+        text: previewBar.pageWords[0].trim()
+        visible: text !== ""
+        copyText: (previewBar.labels.pageOf || "").replace("{n}", preview.currentPage).replace("{total}", previewBar.total)
     }
     C.TextField {
-        id: pageEntry; objectName: "exportGoToPage"
-        Layout.preferredWidth: Math.ceil(Theme.measureText(String(preview.count), "body").width) + 2 * Theme.space.L
+        id: pageEntry
+        objectName: "exportGoToPage"
+        height: Theme.size.CONTROL
+        width: Math.ceil(entryMetrics.advanceWidth("0".repeat(String(Math.max(previewBar.total, preview.count)).length)))
+            + leftPadding + rightPadding
+        font.features: {"tnum": 1}
+        horizontalAlignment: TextInput.AlignRight
         Accessible.name: previewBar.labels.goToPage || ""
         text: String(preview.currentPage)
+        Binding on topPadding {
+            when: previewBar.titleBaseline >= 0
+            value: previewBar.titleBaseline - entryMetrics.ascent
+        }
         validator: IntValidator { bottom: 1; top: Math.max(1, preview.count) }
         onAccepted: {
             if (acceptableInput) preview.goToPage(Number(text), false)
@@ -30,11 +57,19 @@ RowLayout {
             function onCurrentPageChanged() { if (!pageEntry.activeFocus) pageEntry.text = String(preview.currentPage) }
         }
     }
+    PreviewLabel {
+        objectName: "exportPageTotal"
+        color: Theme.colors.muted
+        text: (previewBar.pageWords[1] || "").trim()
+        visible: text !== ""
+        activeFocusOnTab: !beforePage.visible
+        copyText: beforePage.copyText
+    }
     C.ToolButton { objectName: "exportZoomOut"; mode: "icons"; iconName: "zoom_out"; Accessible.name: text; text: previewBar.labels.zoomOut || ""; enabled: preview.zoom > preview.minZoom + 0.001; onClicked: preview.zoomBy(1 / 1.25) }
-    C.CopyLabel {
+    PreviewLabel {
         objectName: "exportZoom"
-        Layout.preferredWidth: Math.ceil(Theme.measureText("300 %", "secondary").width) + Theme.space.S
-        horizontalAlignment: Text.AlignHCenter; textStyle: "secondary"; font.features: {"tnum": 1}
+        width: Math.ceil(Theme.measureText("300 %", "secondary").width) + Theme.space.S
+        horizontalAlignment: Text.AlignHCenter; font.features: {"tnum": 1}
         text: Math.round(preview.zoom * 100) + " %"
         TapHandler { onTapped: preview.zoomTo(1) }
     }

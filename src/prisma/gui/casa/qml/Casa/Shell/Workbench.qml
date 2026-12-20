@@ -11,6 +11,16 @@ T.ApplicationWindow {
     id: root
     required property var controller
     property var shell: controller.scaffold
+    // A former split page retains its divider shares. Other pages use dock extents.
+    property var splitPages: []
+    // Hosts can reveal a card without toggling it closed, e.g. on navigation.
+    signal panelSelected(string id)
+    function revealPanel(id) {
+        const card = workspace.panels.find(p => p.panelId === id)
+        if (!card || !card.phaseAllowed) return
+        card.opened = true
+        workspace.selectPanel(id)
+    }
     // Keep references, not snapshots. A binding follows only the command it displays.
     readonly property var commandStates: {
         const states = Object.create(null)
@@ -395,6 +405,12 @@ T.ApplicationWindow {
         else { restoresAsked = restoresAsked.concat([state]); restoreLater.ask() }
     }
     function applyLayout(state) {
+        if (state?.version === layoutVersion) {
+            workspace.upgrade(state.layout, phase)
+            for (const [page, saved] of Object.entries(state.pages || {})) workspace.upgrade(saved, page)
+            for (const [shape, saved] of Object.entries(state.shapes || {}))
+                workspace.upgrade(saved, shape.split("@").pop())
+        }
         if (!state || state.version !== layoutVersion || !workspace.validLayout(state.layout)) {
             pageStates = {}; shapeLayouts = {}; shapePins = {}
             workspace.put(workspace.pageState(phase, true), false)
@@ -714,8 +730,6 @@ T.ApplicationWindow {
         // R37 (Meridiana d338e66f): an edge or the line between two cards is being dragged: the cards hold what they
         // show (DockPanel.held), the page in the middle keeps its size and is laid out once at the release
         property bool resizing: false
-        // the sign of the border taken (Qt.SplitVCursor, Qt.SplitHCursor), kept by resizeCursorCover for the whole gesture
-        property int resizeCursor: Qt.ArrowCursor
         // Daniel 21/11/2026 («vorrei che il contenuto si spostasse dinamicamente... come Electron»): the content follows
         // the border live; what costs (the tables' heights and wrapped texts) waits for the release
         // (ControlMetrics.resizing). Only when a step still costs past 33 ms, the median of the last five (from the new
@@ -758,8 +772,13 @@ T.ApplicationWindow {
         property var stacks: ({left:[],right:[],bottom:[]})
         property var weights: ({})
         property var dragTarget: null
+        // Over an existing card the preview owns the projected rectangle.
+        // Resize the neighbours once, during landing, not on each hover.
+        readonly property var reflowTarget: dragTarget?.anchor ? null : dragTarget
         function stackedHere(panel) { return (stacks[panel.zone] || []).includes(panel.panelId) }
-        function tabMembers(zone) { const r=revision; return members(zone).filter(p=>!(stacks[zone] || []).includes(p.panelId)) }
+        // A card carried leaves its group at once (Daniel 18/12/2026: a tab carried away takes only its own card): the
+        // tabs left close up and the next one is shown, the carried one is back only if the carry is cancelled.
+        function tabMembers(zone) { const r=revision; return members(zone).filter(p=>p.panelId!==draggedPanel && !(stacks[zone] || []).includes(p.panelId)) }
         // A tab joins the shared group, replacing a standalone slice if necessary.
         // The preview and the committed topology use exactly the same operation.
         function tabLine(line, anchor) {
@@ -771,7 +790,7 @@ T.ApplicationWindow {
         readonly property var leftSlices: slices("left", null)
         readonly property var rightSlices: slices("right", null)
         readonly property var bottomSlices: slices("bottom", null)
-        function sliceList(zone, target=dragTarget) {
+        function sliceList(zone, target=reflowTarget) {
             if (target) return slices(zone, target)
             if (zone === "left") return leftSlices
             if (zone === "right") return rightSlices
@@ -794,7 +813,7 @@ T.ApplicationWindow {
             }
             return line
         }
-        function sliceRect(zone, key, target=dragTarget) {
+        function sliceRect(zone, key, target=reflowTarget) {
             const line=sliceList(zone,target), whole=slot(zone,target), i=line.indexOf(key)
             if(i<0) return whole
             const across=zone==="bottom", gap=Theme.layout.GAP
@@ -808,6 +827,49 @@ T.ApplicationWindow {
         function place(panel) { return sliceRect(panel.zone,stackedHere(panel) ? panel.panelId : "*") }
         function snapshot() { return {stacks:JSON.parse(JSON.stringify(stacks)),weights:Object.assign({},weights),left:leftExtent,right:rightExtent,bottom:bottomExtent,selected:Object.assign({},selected),view:root.viewMode,
             panels:panels.map(p=>({id:p.panelId,zone:p.zone,opened:p.opened,x:p.floatX,y:p.floatY,width:p.floatWidth,height:p.floatHeight}))} }
+        // Only explicitly introduced cards can be absent from older snapshots, and only withdrawn ones present (a group
+        // of tabs turned into one card of sections, Quotario 18/12/2026). Siblings of a former single dock inherit its
+        // side, visibility and slot; a card that names a withdrawn one in groupWith takes its place: its slice, its
+        // weight, its turn as the one shown. The withdrawn cards then leave the snapshot, which stays valid: the
+        // other cards, the sides and the window's own choices are kept.
+        function upgrade(state, page) {
+            if (!Array.isArray(state?.panels)) return
+            const declared = id => panels.some(p => p.panelId === id)
+            const withdrawn = state.panels.filter(p => !declared(p?.id)).map(p => p?.id)
+            if (state.panels.length - withdrawn.length >= panels.length && !withdrawn.length) return
+            const defaults = pageState(page, true)
+            for (const spec of hostPanels.model) {
+                if (!spec.newDock || state.panels.some(p => p?.id === spec.id)) continue
+                const item = defaults.panels.find(p => p.id === spec.id)
+                const original = state.panels.find(p => p?.id === spec.groupWith)
+                if (original && root.onPage(spec.id, page)) {
+                    const replacing = withdrawn.includes(original.id)
+                    item.opened = original.opened
+                    if (original.zone !== "floating") {
+                        item.zone = original.zone
+                        const stack = state.stacks?.[item.zone]
+                        if (Array.isArray(stack) && stack.includes(original.id))
+                            state.stacks[item.zone] = replacing ? stack.map(id => id === original.id ? spec.id : id)
+                                                                : tabLine(stack, original.id)
+                        if (replacing && state.weights && state.weights[original.id] > 0)
+                            state.weights[spec.id] = state.weights[original.id]
+                        if (state.selected && (replacing ? state.selected[item.zone] === original.id
+                                : !state.panels.some(p => p?.id === state.selected[item.zone] && p.opened)))
+                            state.selected[item.zone] = replacing ? spec.id : original.id
+                    } else if (replacing) {
+                        item.zone = "floating"
+                        for (const key of ["x", "y", "width", "height"]) item[key] = original[key]
+                    }
+                }
+                state.panels.push(item)
+            }
+            if (!withdrawn.length) return
+            state.panels = state.panels.filter(p => declared(p?.id))
+            for (const zone of Object.keys(state.stacks || {}))
+                if (Array.isArray(state.stacks[zone])) state.stacks[zone] = state.stacks[zone].filter(id => id === "*" || declared(id))
+            for (const id of withdrawn) if (state.weights) delete state.weights[id]
+            for (const zone of Object.keys(state.selected || {})) if (!declared(state.selected[zone])) state.selected[zone] = ""
+        }
         function validLayout(state) {
             const zones = ["left", "right", "bottom"]
             if (!state || !state.stacks || !state.weights || !state.selected || !Array.isArray(state.panels)
@@ -835,10 +897,10 @@ T.ApplicationWindow {
         signal arrangementChanged()
         onArrangementChanged: revision++
         function members(zone) { const r=revision; return panels.filter(p => p && p.opened && p.phaseAllowed && p.zone===zone) }
-        function has(zone, target=dragTarget) { return sliceList(zone,target).length>0 }
+        function has(zone, target=reflowTarget) { return sliceList(zone,target).length>0 }
         function panelFlush(id) { return root.controller.panels.find(panel => panel.id === id)?.flush === true }
         function activePanel(zone) { const list=tabMembers(zone); return list.some(p => p.panelId===selected[zone]) ? selected[zone] : list.length ? list[0].panelId : "" }
-        function slot(zone, target=dragTarget) {
+        function slot(zone, target=reflowTarget) {
             if(phaseTransition && phaseSlots[zone]) return phaseSlots[zone]
             return bounds(zone, has("left",target) ? leftExtent : null, has("right",target) ? rightExtent : null,
                           has("bottom",target) ? bottomExtent : null, bottomUnderCenter)
@@ -848,16 +910,32 @@ T.ApplicationWindow {
             const state = validLayout(root.pageStates[key]) ? root.pageStates[key] : pageState(key, true)
             const extent = side => state.panels.some(p => p.opened && p.zone === side && root.onPage(p.id, key)) ? state[side] : null
             return bounds("center", extent("left"), extent("right"), extent("bottom"),
-                          (root.pageSpans[key] || shell.bottomSpan) === "center")
+                          (root.pageSpans[key] || shell.bottomSpan) === "center", key)
         }
-        function bounds(zone, left, right, bottom, underCenter) {
+        readonly property real splitMinimum: Math.min(splitRoom / 2, 3 * Theme.size.CONTROL + 2 * Theme.layout.PAD)
+        readonly property real splitRoom: Math.max(0, height - Theme.layout.GAP)
+        function clampSplit(size) { return Math.max(splitMinimum, Math.min(splitRoom - splitMinimum, size)) }
+        function splitHeight(page, desired) {
+            const shares = M.DialogSizes.sizes["split:" + page]
+            const valid = Array.isArray(shares) && shares.length === 2 && shares.every(n => Number.isFinite(n) && n > 0)
+            const upper = valid ? shares[0] / (shares[0] + shares[1]) : 0.5
+            const size = resizingBottom ? desired : splitRoom - Math.round(splitRoom * upper)
+            return clampSplit(size)
+        }
+        property bool resizingBottom: false
+        function keepSplit(size) {
+            size = clampSplit(size)
+            M.DialogSizes.sizes = Object.assign({}, M.DialogSizes.sizes, {["split:" + root.phase]: [splitRoom-size, size]})
+        }
+        function bounds(zone, left, right, bottom, underCenter, page=root.phase) {
             // Whole pixels: the 3D renders to a texture, and a texture at a fraction is resampled and blurred.
             const l=left !== null ? Math.round(Math.min(left,width*0.32)) : 0
             const r=right !== null ? Math.round(Math.max(root.panelMinimum,Math.min(right,width*0.34))) : 0
             // bottom_span "center": in a low window the bottom panel gives way before the centre (Daniel 20/11/2026:
             // at 1100 x 700 the Description stood higher than the bill): the centre keeps at least centreShare of
             // the height, the panel takes the rest, never less than Theme.size.PANEL_MIN nor more than its own extent
-            const b=bottom !== null ? Math.round(Math.min(bottom,underCenter
+            const b=bottom !== null && root.splitPages.includes(page) ? splitHeight(page, bottom)
+                : bottom !== null ? Math.round(Math.min(bottom,underCenter
                 ? Math.max(Theme.size.PANEL_MIN,height*(1-centreShare)-Theme.layout.GAP) : height*0.48)) : 0
             const lg=l>0 ? Theme.layout.GAP : 0, rg=r>0 ? Theme.layout.GAP : 0, bg=b>0 ? Theme.layout.GAP : 0
             // services["bottom_span"]: "wide" (Meridiana) runs the bottom under the left and the centre; "center" only
@@ -901,7 +979,7 @@ T.ApplicationWindow {
             if (root.pageWorkspaces) workspace.put(workspace.pageState(root.phase, true), false)
             workspace.initialized = true
         } }
-        function selectPanel(id) { const p=panels.find(p => p.panelId===id); const next=Object.assign({},selected); next[p.zone]=id; selected=next; arrangementChanged() }
+        function selectPanel(id) { const p=panels.find(p => p.panelId===id); const next=Object.assign({},selected); next[p.zone]=id; selected=next; arrangementChanged(); root.panelSelected(id) }
         function togglePanel(id) { const p=panels.find(p => p.panelId===id); if(p && p.phaseAllowed) { if(p.opened && !p.selected) selectPanel(id); else p.opened=!p.opened; if(p.opened) selectPanel(id); arrangementChanged() } }
         // R549 (Daniel 08/11/2026, as VS Code): each button of the status bar is a side, the left, the bottom, the right,
         // whatever cards stand there; its picture always says the truth. Shown, it hides all the cards of its side,
@@ -965,7 +1043,11 @@ T.ApplicationWindow {
             draggedPanel=panel.panelId; dragStart=pos; dragOrigin=Qt.point(panel.x,panel.y)
             ghost.opacity=0.94
             ghost.x=panel.x; ghost.y=panel.y; ghost.width=panel.width; ghost.height=panel.height; ghost.title=panel.title
-            ghostPicture.sourceItem=panel.faceItem; ghostPicture.scheduleUpdate()
+            // The lift is the card alone, as it will stand once put down: its own title over the picture of its own
+            // body (drawn even when it was a tab behind the one shown, DockPanel.selected), never the group's tabs.
+            ghost.titleShown = true; ghost.flush = panel.flush; ghost.bodyMargin = panel.bodyMargin
+            ghostPicture.sourceItem = panel.contentItem
+            ghostPicture.scheduleUpdate()
             candidate=""; targetZone=""
         }
         // R504, the zones (docs/studio/36-aggancio-schede.md). A band `band` wide along the workspace's left, right
@@ -1033,7 +1115,7 @@ T.ApplicationWindow {
             const name=target.zone+"|"+target.anchor+"|"+target.where
             if(candidate!==name) {
                 candidate=name; pendingTarget=target
-                // The outline answers at once; the dwell brings the drop zone and the room made by the others.
+                // The outline answers at once. After the dwell it shows the projected slot.
                 if(target.zone==="floating") hint.hide(); else hint.show(previewRect(target))
                 if(Theme.reducedMotion) acceptTarget(); else dwell.restart()
             }
@@ -1048,7 +1130,7 @@ T.ApplicationWindow {
         function finishDrag() {
             if(!draggedPanel || landing) return
             // Commit the target belonging to the single displayed promise, never a fresh pointer hit.
-            const p=panels.find(p => p.panelId===draggedPanel), target=hint.shown ? pendingTarget : dragTarget || pendingTarget
+            const p=panels.find(p => p.panelId===draggedPanel), target=pendingTarget || dragTarget
             settling=true; landing=true; p.floatX=ghost.x; p.floatY=ghost.y; p.floatWidth=ghost.width; p.floatHeight=ghost.height
             const next=Object.assign({},stacks)
             for(const zone of Object.keys(next)) next[zone]=(next[zone] || []).filter(id=>id!==p.panelId)
@@ -1115,7 +1197,10 @@ T.ApplicationWindow {
         DockPanel { id: checks; objectName: "checksPanel"; panelId: "checks"; zone: "bottom"; title: shell.panelTitle("checks"); workspace: root.workspaceItem
             opened: shell.hasPanel("checks")
             panelSource: shell.panelSource("checks") }
-        Repeater { id: hostPanels; onItemAdded: (index, item) => item.phaseAllowed=root.onPage(item.panelId, root.phase); model: controller.panels.filter(p=>!["project","properties","checks"].includes(p.id))
+        Repeater { id: hostPanels; onItemAdded: (index, item) => item.phaseAllowed=root.onPage(item.panelId, root.phase)
+            // The definitions are fixed. controller.changed also fires on every page
+            // switch and restore and must not recreate delegates with their home zones.
+            Component.onCompleted: model = controller.panels.filter(p=>!["project","properties","checks"].includes(p.id))
             DockPanel { required property var modelData
                 objectName: "panel_"+modelData.id; panelId: modelData.id; title: modelData.title || ""
                 zone: modelData.zone || "right"; workspace: root.workspaceItem
@@ -1146,7 +1231,7 @@ T.ApplicationWindow {
                     // a page not in view keeps its size (a drag, the workspace of another page); the page in view follows
                     // the centre, unless held during a drag or while its workspace is put (settledPhase)
                     readonly property real pad: modelData.framed && !modelData.flush ? Theme.layout.PAD : 0
-                    readonly property bool follows: shown && root.settledPhase===modelData.id && !(workspace.resizing && workspace.holdContent)
+                    readonly property bool follows: shown && root.settledPhase===modelData.id && !workspace.draggedPanel && !(workspace.resizing && workspace.holdContent)
                     property real heldWidth: 0; property real heldHeight: 0
                     x: pad; y: pad
                     width: follows ? parent.width-2*pad : heldWidth
@@ -1214,8 +1299,21 @@ T.ApplicationWindow {
                 hoverEnabled: true
                 property point start
                 property real extent
-                onCanceled: { workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
-                onPressed: mouse => { workspace.settling=false; workspace.resizing=true; workspace.resizeCursor=cursorShape
+                readonly property bool split: vertical && root.splitPages.includes(root.phase)
+                activeFocusOnTab: split
+                Accessible.role: Accessible.Separator
+                Keys.onUpPressed: if (split) workspace.keepSplit(shown() + Theme.space.XL)
+                Keys.onLeftPressed: if (split) workspace.keepSplit(shown() + Theme.space.XL)
+                Keys.onDownPressed: if (split) workspace.keepSplit(shown() - Theme.space.XL)
+                Keys.onRightPressed: if (split) workspace.keepSplit(shown() - Theme.space.XL)
+                onDoubleClicked: if (split) { workspace.resizingBottom=false; workspace.keepSplit(workspace.splitRoom / 2) }
+                onCanceled: { workspace.resizingBottom=false; workspace.resizing=false }
+                onPressed: mouse => { workspace.settling=false; workspace.resizing=true
+                    if (split) {
+                        forceActiveFocus(Qt.MouseFocusReason)
+                        workspace.bottomExtent=shown()
+                        workspace.resizingBottom=true
+                    }
                     start=mapToItem(workspace,mouse.x,mouse.y)
                     extent=shown() }
                 // The size shown, not the one asked: past a limit the extent keeps what the pointer asked, and the next
@@ -1237,27 +1335,25 @@ T.ApplicationWindow {
                     workspace.stepped()
                     if(modelData==="left") workspace.leftExtent=Math.max(Theme.size.PANEL_MIN,extent+at.x-start.x)
                     else if(modelData==="right") workspace.rightExtent=Math.max(root.panelMinimum,extent-at.x+start.x)
-                    else workspace.bottomExtent=Math.max(Theme.size.PANEL_MIN,extent-at.y+start.y)
+                    else workspace.bottomExtent=Math.max(split ? workspace.splitMinimum : Theme.size.PANEL_MIN,extent-at.y+start.y)
                 }
+                onPressedChanged: dragGrip.track(this, pressed)
                 onPositionChanged: mouse => {
                     if(!pressed) return
                     at=mapToItem(workspace,mouse.x,mouse.y)
                     stepLater.ask()
                 }
-                onReleased: { apply(true); settle(); workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
+                onReleased: mouse => {
+                    at=mapToItem(workspace,mouse.x,mouse.y)
+                    apply(true)
+                    settle()
+                    if (workspace.resizingBottom) workspace.keepSplit(shown())
+                    workspace.resizingBottom=false
+                    workspace.resizing=false
+                }
                 Rectangle { anchors.centerIn: parent; width: parent.vertical ? parent.width : Theme.line.HAIR
                     height: parent.vertical ? Theme.line.HAIR : parent.height; color: Theme.colors.accent; visible: parent.pressed }
             }
-        }
-        // Daniel 21/11/2026 (a recording of Quotario: the pointer showed the sign of moving a card, or of a text, while
-        // a border was dragged): Qt Quick takes the pointer's sign from the item under it, and at every move the pointer
-        // is past the thin handle until the border reaches it a frame later, or past a limit where the border stops. So,
-        // for the whole gesture, a cover over the workspace with the resizing sign; it takes no button.
-        MouseArea {
-            // over the whole window, the bar at the foot too
-            objectName: "resizeCursorCover"; parent: Window.contentItem; anchors.fill: parent; z: 1000
-            visible: workspace.resizing && workspace.resizeCursor !== Qt.ArrowCursor
-            acceptedButtons: Qt.NoButton; cursorShape: workspace.resizeCursor
         }
         M.DropOutline { id: hint; z: 49 }
         // R527: over a card, without Alt, a word on the key that makes it a tab, low in the card, out of the way of
@@ -1283,7 +1379,7 @@ T.ApplicationWindow {
             id: dropZone; objectName: "dropZone"; z: 50
             readonly property var target: workspace.dragTarget
             readonly property bool shown: workspace.draggedPanel!=="" && target!==null && target.zone!=="floating" && !hint.shown && !workspace.landing
-            // The promise stands at its exact final rectangle; only the surrounding cards animate.
+            // The preview stands at its exact final rectangle even before the split.
             property rect lastArea
             property bool animated: true
             function jumpTo(r) { animated=false; lastArea=r; animated=true }
@@ -1302,7 +1398,7 @@ T.ApplicationWindow {
                     // The neutral ground and border shared with the immediate outline: one place says «here».
                     id: dropPath
                     strokeColor: Theme.colors.card_line; strokeWidth: Theme.line.HAIR; strokeStyle: ShapePath.DashLine
-                    fillColor: Theme.colors.hover
+                    fillColor: dropZone.target?.anchor ? Qt.tint(Theme.colors.panel, Theme.colors.hover) : Theme.colors.hover
                     PathRectangle {
                         x: dropPath.strokeWidth/2; y: x
                         width: Math.max(0,dropZone.width-dropPath.strokeWidth)
@@ -1327,9 +1423,10 @@ T.ApplicationWindow {
                 property real start
                 property real a
                 property real b
-                onReleased: { workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
-                onCanceled: { workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
-                onPressed: mouse => { workspace.settling=false; workspace.resizing=true; workspace.resizeCursor=cursorShape; const p=mapToItem(workspace,mouse.x,mouse.y); start=across ? p.x : p.y; a=workspace.weights[modelData.first] || 1; b=workspace.weights[modelData.second] || 1 }
+                onReleased: { workspace.resizing=false }
+                onCanceled: { workspace.resizing=false }
+                onPressed: mouse => { workspace.settling=false; workspace.resizing=true; const p=mapToItem(workspace,mouse.x,mouse.y); start=across ? p.x : p.y; a=workspace.weights[modelData.first] || 1; b=workspace.weights[modelData.second] || 1 }
+                onPressedChanged: dragGrip.track(this, pressed)
                 onPositionChanged: mouse => {
                     if(!pressed) return
                     const p=mapToItem(workspace,mouse.x,mouse.y), whole=workspace.slot(modelData.zone), line=workspace.sliceList(modelData.zone)
@@ -1344,6 +1441,10 @@ T.ApplicationWindow {
             // The frame changes size; its content picture stays at natural size and is clipped.
             visible: sourceId!==""; opacity: 0.94; clip: true; z: 51; color: Theme.colors.panel; border.color: Theme.colors.line
             ShaderEffectSource { id: ghostPicture; parent: ghost; live: false; recursive: false
+                visible: sourceItem !== null
+                // the body's picture where the lift's own body stands, under its title
+                x: ghost.contentItem ? ghost.contentItem.x : 0
+                y: ghost.contentItem ? ghost.contentItem.y : 0
                 width: sourceItem ? sourceItem.width : 0
                 height: sourceItem ? sourceItem.height : 0
                 onScheduledUpdateCompleted: workspace.ghostReady=true }

@@ -2,7 +2,7 @@
 """Map elided plain text hits to full paragraphs, using UTF-16 QML offsets."""
 import html
 
-from PySide6.QtCore import Property, QEvent, QObject, Signal, Slot
+from PySide6.QtCore import Property, QEvent, QObject, QPointF, Signal, Slot
 from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
@@ -43,9 +43,10 @@ def full_position(full, rendered, offset):
 
 
 class CellTextGuard(QObject):
-    """One passive window filter while the inline field is open."""
+    """Observe outside clicks and keep a rejected draft from losing its row."""
     changed = Signal()
-    outside = Signal()
+    outside = Signal(QPointF)
+    deactivated = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -77,11 +78,20 @@ class CellTextGuard(QObject):
     def eventFilter(self, watched, event):
         if self._enabled and self._editor and isValid(self._editor):
             kind = event.type()
-            if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.Wheel):
-                if not self._editor.contains(self._editor.mapFromScene(event.position())):
-                    self.outside.emit()
+            if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+                editor = self._editor
+                pos = event.position()
+                if editor.contains(editor.mapFromScene(pos)):
+                    return False
+                popup = editor.property("suggestionHitItem")
+                if popup and isValid(popup) and popup.contains(popup.mapFromScene(pos)):
+                    return False
+                self.outside.emit(pos)
+                # A successful commit can unload the delegate and this guard synchronously.
+                # Only a refusal consumes the click, before a new selection replaces the row.
+                return isValid(editor) and editor.isVisible() and bool(editor.property("reason"))
             elif kind == QEvent.Type.WindowDeactivate:
-                self.outside.emit()
+                self.deactivated.emit()
         return False
 
 

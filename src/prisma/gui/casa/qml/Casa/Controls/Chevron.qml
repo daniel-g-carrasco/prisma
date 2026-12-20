@@ -15,14 +15,11 @@ Item {
     property color color: !enabled ? Theme.disabledText : active ? Theme.colors.text : Theme.colors.muted
     implicitWidth: ControlMetrics.chevronBox
     implicitHeight: ControlMetrics.chevronBox
-    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
-    readonly property point scene: { x; y; width; height; visible; parent && parent.x; parent && parent.y
-                                     return mapToItem(null, 0, 0) }
     Icon {
-        x: ControlMetrics.pixelSnap(root.scene.x, (root.width - width) / 2, root.dpr)
-        y: ControlMetrics.pixelSnap(root.scene.y, (root.height - height) / 2, root.dpr)
+        anchors.centerIn: parent
+        anchors.alignWhenCentered: false
         width: ControlMetrics.chevronBox; height: ControlMetrics.chevronBox
-        rotation: -90 * (1 - root.progress)
+        imageRotation: -90 * (1 - root.progress)
         name: "control:chevron-down"; color: root.color; dimDisabled: false
     }
     Accessible.ignored: true

@@ -29,7 +29,7 @@ class LoggingTestCase(unittest.TestCase):
 class StderrOnly(LoggingTestCase):
     """setup(name) alone, as an app with errorlog.py calls it."""
 
-    def test_a_complaint_says_the_name_where_and_what_then_its_traceback(self):
+    def test_a_complaint_says_the_name_where_and_what_without_exception_data(self):
         log.setup("my-app")
         said = io.StringIO()
         try:
@@ -38,9 +38,28 @@ class StderrOnly(LoggingTestCase):
             with contextlib.redirect_stderr(said):
                 log.complain("somewhere", error)
         lines = said.getvalue().splitlines()
-        self.assertEqual(lines[0], "my-app: somewhere: ValueError: the thing")
-        self.assertEqual(lines[1], "Traceback (most recent call last):")
-        self.assertEqual(lines[-1], "ValueError: the thing")
+        self.assertEqual(lines[0], "my-app: somewhere: ValueError")
+        self.assertEqual(len(lines), 1)
+
+    def test_only_the_fixed_operation_and_integer_error_codes_are_added(self):
+        log.setup("my-app")
+        error = OSError(13, "private message", "private.file")
+        error.winerror = 5
+        error.operation = "CreatePropertyCondition"
+        error.hresult = -2147467259
+        with contextlib.redirect_stderr(io.StringIO()) as trace:
+            log.complain("opening", error)
+        self.assertEqual(trace.getvalue().strip(),
+                         "my-app: opening: PermissionError [CreatePropertyCondition, errno 13, winerror 5, hresult 0x80004005]")
+
+    def test_untrusted_fields_cannot_inject_text_or_paths(self):
+        log.setup("my-app")
+        for value in ("A Name", "/private/file", "file.txt", "a\nb", True, object()):
+            error = ValueError("private message")
+            error.operation = error.hresult = error.errno = error.winerror = value
+            with contextlib.redirect_stderr(io.StringIO()) as trace:
+                log.complain("reading", error)
+            self.assertEqual(trace.getvalue(), "my-app: reading: ValueError\n")
 
     def test_without_a_file_nothing_is_written_on_the_disk(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -65,15 +84,16 @@ class File(LoggingTestCase):
         self.file = Path(tmp.name) / "state" / "my-app.log"
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))    # stderr is not this test's output
 
-    def test_a_complaint_goes_to_the_file_with_its_traceback(self):
+    def test_a_complaint_goes_to_the_file_without_exception_data(self):
         log.setup("my-app", self.file)
         try:
             raise ValueError("the thing")
         except ValueError as error:
             log.complain("somewhere", error)
         text = self.file.read_text(encoding="utf-8")
-        self.assertIn("my-app: somewhere: ValueError: the thing", text)
-        self.assertIn("Traceback", text)
+        self.assertIn("my-app: somewhere: ValueError", text)
+        self.assertNotIn("the thing", text)
+        self.assertNotIn("Traceback", text)
         self.assertRegex(text, r"^\d{4}-\d{2}-\d{2}T")
 
     def test_a_note_goes_to_the_file_too(self):
@@ -98,7 +118,7 @@ class File(LoggingTestCase):
         except RuntimeError as error:
             sys.excepthook(type(error), error, error.__traceback__)
         self.assertEqual(told, ["RuntimeError: boom"])
-        self.assertIn("unhandled: RuntimeError: boom", self.file.read_text(encoding="utf-8"))
+        self.assertIn("unhandled: RuntimeError", self.file.read_text(encoding="utf-8"))
 
     def test_a_teller_that_fails_does_not_hide_the_error(self):
         def bad(_text):
@@ -107,8 +127,8 @@ class File(LoggingTestCase):
         log.install_excepthook(bad)
         sys.excepthook(ValueError, ValueError("first"), None)
         text = self.file.read_text(encoding="utf-8")
-        self.assertIn("unhandled: ValueError: first", text)
-        self.assertIn("telling: OSError: no window", text)
+        self.assertIn("unhandled: ValueError", text)
+        self.assertIn("telling: OSError", text)
 
     def test_without_a_file_a_complaint_still_reaches_stderr(self):
         log.setup("my-app", None)

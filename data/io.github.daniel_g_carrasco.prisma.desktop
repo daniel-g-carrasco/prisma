@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Prisma
-Comment=Development shell for the Prisma IFC viewer
-Comment[it]=Base di sviluppo del visualizzatore IFC Prisma
-Exec=prisma
+Comment=Explore and compare IFC building models
+Comment[it]=Esplora e confronta modelli edilizi IFC
+Exec=prisma -- %f
+MimeType=application/x-ifc;application/x-ifczip;application/x-ifcview;application/x-bcfzip;
 Icon=io.github.daniel_g_carrasco.prisma
 Terminal=false
 Categories=Graphics;3DGraphics;

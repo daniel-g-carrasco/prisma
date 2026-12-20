@@ -11,7 +11,6 @@ import os
 import sys
 import threading
 import time
-import traceback
 
 WATCH_S = 1.0                   # how often the process looks at its memory
 MEMORY_EXIT = 3                 # the exit code past the quota
@@ -88,8 +87,8 @@ def main(argv: list[str]) -> None:
             out.send(("memory", run_id, procmem.rss() or 0, quota))
             sys.stderr.flush()
             os._exit(MEMORY_EXIT)
-        except Exception as error:       # noqa: BLE001 - said to the window, with the traceback in the log (the standard error)
-            traceback.print_exc()
+        except Exception as error:       # noqa: BLE001 - said to the window, with a redacted diagnostic
+            print(type(error).__name__, file=sys.stderr)
             sys.stderr.flush()
             end = ("failed", run_id, f"{type(error).__name__}: {error}")
         # idle before the end is said: the window may send the next job as soon as it hears it
@@ -153,7 +152,7 @@ def main(argv: list[str]) -> None:
                 resolve(message[1])
                 out.send(('warmed',))
             except Exception:               # noqa: BLE001 - said in the log; the job that comes will fail with it, said to the window
-                traceback.print_exc()
+                print("Worker warm-up failed", file=sys.stderr)
                 sys.stderr.flush()
         elif word == "stop":
             with lock:

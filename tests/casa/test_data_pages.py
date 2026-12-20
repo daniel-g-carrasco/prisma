@@ -90,7 +90,8 @@ def sheet_state():
         name = items(row, "dataName")[0]
         values[name.property("text")] = dict(row=box(row), value=box(value), text=words.property("text"),
             color=words.property("color").name(), mark=mark.property("name") if mark.isVisible() else "",
-            tnum=bool(words.property("font").featureTags()), height=row.height(), words_x=box(words)[0])
+            tnum=bool(words.property("font").featureTags()), height=row.height(), words_x=box(words)[0],
+            right=words.property("cursorRectangle").x() > words.width() / 2)
     titles = [box(t) for t in items(root, "dataGroupTitle")]
     tiles = [box(t) for t in items(root, "dataTile")]
     return dict(body=box(body), columns=[box(c) for c in columns], values=values, titles=titles, tiles=tiles,
@@ -170,9 +171,11 @@ class DataAndSummaryPages(unittest.TestCase):
         values = self.got['1600']['values']
         short = values['Intestazione']
         self.assertAlmostEqual(short['value'][0] + short['value'][2], short['row'][0] + short['row'][2], delta=1)
-        self.assertGreater(short['words_x'], short['row'][0] + short['row'][2] / 2)   # at the right end of the line
+        self.assertEqual(short['words_x'], short['value'][0])
+        self.assertFalse(short['right'])
+        self.assertTrue(values['Voci']['right'] and values['Spese generali']['right'])
         long = values['Oggetto']
-        self.assertAlmostEqual(long['words_x'], long['row'][0], delta=1)              # under the name, from the left
+        self.assertAlmostEqual(long['words_x'], short['words_x'], delta=1)
         self.assertGreater(long['height'], 3 * short['height'])
         self.assertEqual((values['Utili sul costo']['mark'], values['Utili sul costo']['text']), ('sign:check', 'Si'))
         self.assertEqual((values['Oneri detratti']['mark'], values['Oneri detratti']['text']), ('control:minus', 'No'))

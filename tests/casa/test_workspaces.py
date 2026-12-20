@@ -8,6 +8,7 @@ import _setup  # noqa: F401
 from PySide6.QtCore import QPoint, QPointF, QRectF, QUrl
 
 from . import _pointer as pointer
+from ._geometry import visible
 from ._surface_probe import APP
 from ._surface_probe import test_screen as chosen_screen
 from .shell_fixtures.workbench import FIXTURES, WorkbenchFixture
@@ -211,6 +212,34 @@ class WorkspaceTests(WorkbenchFixture, unittest.TestCase):
         self.assertTrue(self.shown('checksPanel'))
 
 
+    def test_the_title_drags_to_each_edge_and_reopens(self):
+        # Daniel 18/12/2026: the title's words carry the card, the rest of the head does not (test_head_grip.py)
+        from .shell_fixtures.services import Memory
+
+        ctl, window = self.open()
+        card = self.find(window, 'leftPanel')
+        area = self.find(window, 'workspace')
+        title = self.find(window, 'projectTitleDrag')
+        for side, x, y in (('right', 1, .5), ('left', 0, .5), ('bottom', .5, 1)):
+            start = title.mapToScene(QPointF(4, title.height() / 2)).toPoint()
+            end = area.mapToScene(QPointF(5 + x * (area.width() - 10), 5 + y * (area.height() - 10))).toPoint()
+            pointer.press(window, start)
+            try:
+                for step in range(1, 9):
+                    pointer.move(window, start + (end - start) * step / 8)
+                wait(.6)
+                self.assertEqual(area.property('draggedPanel'), 'project')
+                self.assertTrue(self.shown('dropZone'))
+            finally:
+                pointer.release(window, end)
+            wait(.5)
+            self.assertEqual(card.property('zone'), side)
+        saved = Memory()
+        saved.data['layout'] = ctl.capture_layout()
+        window.hide()
+        self.open(memory=saved)
+        self.assertEqual(self.find(self.window, 'leftPanel').property('zone'), 'bottom')
+
     def test_panel_drop_tabs_and_legacy_layout(self):
         from .shell_fixtures.services import Memory
 
@@ -222,6 +251,7 @@ class WorkspaceTests(WorkbenchFixture, unittest.TestCase):
         target = project.mapToScene(project.boundingRect().center()).toPoint()
 
         def carry(where, *, tabs=False):
+            height = project.height()
             pointer.press(window, start)
             try:
                 for i in range(1, 9):
@@ -233,7 +263,11 @@ class WorkspaceTests(WorkbenchFixture, unittest.TestCase):
                         wait(0.35)
                         pointer.release(window, where)
                     return
-                wait(0.35)
+                wait(0.5)
+                drop = self.find(window, 'dropZone')
+                self.assertTrue(drop.isVisible())
+                self.assertLess(drop.height(), height)
+                self.assertEqual(project.height(), height, 'keep the receiving card still until release')
             finally:
                 # If an assertion or the input guard interrupts a drag, release on its own window.
                 if self.find(window, 'workspace').property('draggedPanel') and not tabs:
@@ -258,8 +292,20 @@ class WorkspaceTests(WorkbenchFixture, unittest.TestCase):
         for width in (window.width(), 900):
             window.setWidth(width)
             wait(0.2)
-            self.assertAlmostEqual(tabs.mapToItem(checks, tabs.width() / 2, 0).x(),
-                                   checks.width() / 2, delta=1)
+            # the tabs are the title bar's row, from its first to its last box (Daniel 18/12/2026, ControlMetrics.headInset)
+            head = checks.property('headRow')
+            self.assertEqual(tabs.mapToItem(head, 0, 0).x(), 0)
+            self.assertAlmostEqual(tabs.width(), head.width(), delta=.5)
+            buttons = [button for button in visible(tabs) if button.property('textCut') is not None]
+            self.assertEqual(len(buttons), 2)
+            for button in buttons:
+                # one line, a control high: a word that does not fit is cut and whole in the tip
+                label = button.property('contentItem')
+                self.assertLessEqual(label.property('contentHeight'), label.height() + 1)
+                self.assertEqual(button.property('textCut'), label.property('truncated'))
+                self.assertEqual(button.property('tip'), label.property('text'))
+            body = checks.property('contentItem')
+            self.assertLessEqual(tabs.mapToItem(body, 0, tabs.height()).y(), 0)
         grip = self.find(window, 'checksGroupTabsGrip')
         pointer.click(window, grip.mapToScene(QPointF(15, grip.height() / 2)).toPoint())
         wait(0.3)
@@ -281,6 +327,46 @@ class WorkspaceTests(WorkbenchFixture, unittest.TestCase):
         self.open(workspaces, memory=saved)
         self.assertTrue(self.shown('projectGroupTabsGrip'))
         self.assertFalse(self.shown('checksPanel'))
+
+    def test_withdrawn_cards_leave_old_layouts_and_their_heir_takes_the_place(self):
+        # Quotario 18/12/2026: four tabs of a group became one card of sections (M.AccordionPage). A layout saved with
+        # the old cards stays valid: the old ones leave it, the new card takes the place of the one it names, and the
+        # rest (a side's width, another card's place) is kept, never the default layout instead.
+        from .shell_fixtures.services import Memory
+
+        Page = self.module('pages').Page
+        pages = [Page(key, key.title(), PAGE) for key in ('one', 'two', 'three')]
+        old = [*PANELS, {'id': 'build', 'title': 'Synthetic build', 'zone': 'bottom', 'source': PANEL, 'newDock': True},
+               {'id': 'uses', 'title': 'Synthetic uses', 'zone': 'bottom', 'source': PANEL, 'newDock': True}]
+        spaces = {'one': {'panels': ['project', 'checks', 'build', 'uses'], 'zones': {'checks': 'right'}},
+                  'two': {'panels': []}, 'three': {'panels': ['project']}}
+        memory = Memory()
+        ctl, window, _ = self.make(pages=pages, memory=memory,
+                                   extra_services={'panels': old, 'workspaces': spaces, 'layout_pins': {'checks_open': True}},
+                                   window_size=(1500, 860))
+        wait()
+        area = self.find(window, 'workspace')
+        area.setProperty('leftExtent', 333)
+        wait(.3)
+        memory.data['layout'] = ctl.capture_layout()
+        window.hide()
+        new = [*PANELS, {'id': 'entry', 'title': 'Synthetic entry', 'zone': 'bottom', 'source': PANEL,
+                         'newDock': True, 'groupWith': 'build'}]
+        spaces['one']['panels'] = ['project', 'checks', 'entry']
+        ctl, window, _ = self.make(pages=pages, memory=memory,
+                                   extra_services={'panels': new, 'workspaces': spaces, 'layout_pins': {'checks_open': True}},
+                                   window_size=(1500, 860))
+        wait()
+        area = self.find(window, 'workspace')
+        self.assertAlmostEqual(area.property('leftExtent'), 333, delta=1, msg='the saved layout is kept')
+        self.assertEqual(self.find(window, 'checksPanel').property('zone'), 'right')
+        entry = self.find(window, 'panel_entry')
+        self.assertEqual(entry.property('zone'), 'bottom')
+        self.assertTrue(entry.isVisible() and entry.opacity() > .5)
+        saved = ctl.capture_layout()['workbench']
+        ids = {p['id'] for p in saved['layout']['panels']}
+        self.assertIn('entry', ids)
+        self.assertFalse({'build', 'uses'} & ids)
 
     def test_unknown_page_or_panel_is_an_error_at_start(self):
         shell, Page = self.module('shell'), self.module('pages').Page

@@ -155,6 +155,7 @@ class FilePage(Words):
     error = Property(str, lambda self: self.scaffold.controller.files.message, notify=stateChanged)
     status = Property(str, lambda self: '', constant=True)
     recent = Property('QVariantList', lambda self: [dict(p, name=p.get('title', p.get('name', '')), folder=str(Path(p.get('path', '')).parent)) for p in self.scaffold.controller.files.recent], notify=stateChanged)
+    canNew = Property(bool, lambda self: self.scaffold.controller.files.capabilities['new'], notify=stateChanged)
     canOpen = Property(bool, lambda self: self.scaffold.controller.files.capabilities['open'], notify=stateChanged)
 
     @Property('QVariantMap', notify=stateChanged)
@@ -196,6 +197,9 @@ class FilePage(Words):
 
     @Slot()
     def closeFile(self):
+        # WorkbenchFile forwards the closed signal back to this slot.
+        if self.scaffold.controller.activeView == 'pages':
+            return
         self.scaffold.controller.show_view('pages')
         self.closed.emit()
 

@@ -142,7 +142,6 @@ class SyntheticModel(QAbstractTableModel):
             self.expanded.add(key)
             self.lookup = {k: i for i, k in enumerate(self.keys)}
             self.endInsertRows()
-        self.lookup = {k: i for i, k in enumerate(self.keys)}
         self.dataChanged.emit(self.index(row, 0), self.index(row, 20), [256])
 
     @Slot('QStringList', str)

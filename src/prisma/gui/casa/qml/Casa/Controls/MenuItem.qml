@@ -80,10 +80,13 @@ T.MenuItem {
             color: root.heading ? Theme.colors.muted : root.ink; height: parent.height; elide: root.textElide }
         Label { id: keys; objectName: "menuKeys"; anchors.right: parent.right; anchors.rightMargin: root.arrowRoom; height: parent.height; text: root.rule || root.heading ? "" : root.shortcutText; enabled: root.enabled }
     }
-    // R592: a submenu opens a list of choices: the full arrow (M.Arrow); R662: as wide as its ink, at the right padding
-    arrow: Arrow { objectName: "menuArrow"; visible: root.hasArrow; direction: "right"
+    // R592: a submenu opens a list of choices: the full arrow (M.Arrow); R662: as wide as its ink, at the right padding.
+    // Made only for an entry with a submenu, as the tooltip below only for an entry with a tip: a tree draws its rows with
+    // this entry, and every hidden arrow and tooltip of a row was built at each opening (Daniel 18/12/2026, fluidity)
+    arrow: Loader { active: root.hasArrow; visible: active
         x: root.width - root.rightPadding - width
-        y: Math.round((root.height-height)/2); active: root.highlighted || root.hovered }
+        y: Math.round((root.height-height)/2)
+        sourceComponent: Arrow { objectName: "menuArrow"; direction: "right"; active: root.highlighted || root.hovered } }
     background: Rectangle { objectName: "menuItemGround"; radius: ControlMetrics.menuItemRadius
         color: root.enabled && (root.highlighted || root.hovered) ? Theme.colors.hover : "transparent"
         Rectangle { visible: root.danger; x: ControlMetrics.menuItemPadH; y: Theme.space.XXS; width: parent.width-2*x; height: Theme.line.HAIR
@@ -91,12 +94,16 @@ T.MenuItem {
     }
     // R555 (Daniel: «il suggerimento della voce si apre sopra il menu e ne copre il bordo»): an entry's tooltip stands
     // outside the menu, beside it at the entry's height (ControlMetrics.besideMenu), as a submenu does
-    ToolTip { id: tipBox; parent: root; text: root.tip; visible: root.hovered && text !== ""
-        readonly property Item frame: root.menu && root.menu.background ? root.menu.background : null
-        // asked again when it shows and when the entry is laid out (the list places its entries after making them)
-        readonly property point beside: frame && (visible || root.x + root.y + frame.height >= 0)
-            ? ControlMetrics.besideMenu(root.mapFromItem(frame, 0, 0), frame.width, implicitWidth, implicitHeight,
-                                        ControlMetrics.roomOf(root, false)) : spot
-        x: beside.x
-        y: beside.y }
+    Loader { active: root.tip !== ""
+        sourceComponent: Item {
+            ToolTip { parent: root; text: root.tip; visible: root.hovered && text !== ""
+                readonly property Item frame: root.menu && root.menu.background ? root.menu.background : null
+                // asked again when it shows and when the entry is laid out (the list places its entries after making them)
+                readonly property point beside: frame && (visible || root.x + root.y + frame.height >= 0)
+                    ? ControlMetrics.besideMenu(root.mapFromItem(frame, 0, 0), frame.width, implicitWidth, implicitHeight,
+                                                ControlMetrics.roomOf(root, false)) : spot
+                x: beside.x
+                y: beside.y }
+        }
+    }
 }

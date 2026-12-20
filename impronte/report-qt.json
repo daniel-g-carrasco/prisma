@@ -1,0 +1,100 @@
+{
+  "format": 1,
+  "group": "report-qt",
+  "upstream_version": "9b2caa3419d37af406def3b18356303bc2094b36",
+  "mappings": [
+    [
+      "qt/template/src/sample_app/gui/report_table.py",
+      "src/prisma/gui/report_table.py"
+    ],
+    [
+      "comune/src/app/report_style.py",
+      "src/prisma/app/report_style.py"
+    ],
+    [
+      "qt/template/src/sample_app/gui/export_phase.py",
+      "src/prisma/gui/export_phase.py"
+    ],
+    [
+      "qt/template/src/sample_app/gui/qml/ExportPage.qml",
+      "src/prisma/gui/qml/ExportPage.qml"
+    ],
+    [
+      "qt/template/src/sample_app/gui/qml/ExportContents.qml",
+      "src/prisma/gui/qml/ExportContents.qml"
+    ],
+    [
+      "qt/template/src/sample_app/gui/qml/ExportInspector.qml",
+      "src/prisma/gui/qml/ExportInspector.qml"
+    ],
+    [
+      "qt/template/src/sample_app/gui/qml/ExportOutline.js",
+      "src/prisma/gui/qml/ExportOutline.js"
+    ],
+    [
+      "qt/template/src/sample_app/gui/signature.py",
+      "src/prisma/gui/signature.py"
+    ],
+    [
+      "qt/template/src/sample_app/gui/qml/SignatureProfiles.qml",
+      "src/prisma/gui/qml/SignatureProfiles.qml"
+    ]
+  ],
+  "replacements": [],
+  "files": [
+    {
+      "source": "comune/src/app/report_style.py",
+      "target": "src/prisma/app/report_style.py",
+      "sha256": "ebc1ba0209b50a304fff26983bae93e4a942f9996b34b3fa70cace4400da5c0d",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/export_phase.py",
+      "target": "src/prisma/gui/export_phase.py",
+      "sha256": "60c3ec7ffb7e0548e790b88b8cc14cf282025ec65c4ce6f487993eda2674de16",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/qml/ExportContents.qml",
+      "target": "src/prisma/gui/qml/ExportContents.qml",
+      "sha256": "e9439c4e750d68ba2506d0bb5fe377cee08a74f2dd25bbac89ff7cc96bf1def9",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/qml/ExportInspector.qml",
+      "target": "src/prisma/gui/qml/ExportInspector.qml",
+      "sha256": "7c6f93a6f6f7132d52bbc2e606da9bd7730378f2ac02923a03cb4ad24221ecbc",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/qml/ExportOutline.js",
+      "target": "src/prisma/gui/qml/ExportOutline.js",
+      "sha256": "8f872af59b2722d9b2ac82a721bf6de784087307fbe5a72f3f79e93bce91dff9",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/qml/ExportPage.qml",
+      "target": "src/prisma/gui/qml/ExportPage.qml",
+      "sha256": "c9d7fdbed9d2b418b28a39f2264df6ae6d6a887d8d485432619e7b5f463ef668",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/qml/SignatureProfiles.qml",
+      "target": "src/prisma/gui/qml/SignatureProfiles.qml",
+      "sha256": "df6262cc8dff747c9236621cc970258dc63096fa854d70e378139d05dd4d3dc9",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/report_table.py",
+      "target": "src/prisma/gui/report_table.py",
+      "sha256": "04ff211005f7b8b14747e1267d96d21ecb82b04b9679430e1c42f06924a2c5be",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "qt/template/src/sample_app/gui/signature.py",
+      "target": "src/prisma/gui/signature.py",
+      "sha256": "1b74faaec4bccbf441dbefd3e4a829579b0d934ecf454d91170d24b73ced1e3b",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    }
+  ]
+}

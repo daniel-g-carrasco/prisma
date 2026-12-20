@@ -3,6 +3,7 @@ import QtQuick.Templates as T
 import Casa.Theme
 T.ScrollBar {
     id: root
+    onPressedChanged: dragGrip.track(this, pressed, Qt.ArrowCursor)
     // R655: a bar standing in a card's margin (M.PanelPage's, the Project tree's, the Checks'): as wide as the margin.
     // Every bar as GNOME's overlay scroll bar (libadwaita 1.8, Daniel 20/11/2026): at rest a thin thumb
     // (ControlMetrics.marginThumb); under the pointer or dragged a wider one (marginThumbHover) on its lane, the whole
@@ -15,8 +16,10 @@ T.ScrollBar {
         return false
     }
     readonly property bool wide: hovered || pressed
-    readonly property real thumbWidth: !wide ? ControlMetrics.marginThumb
-        : inMargin ? Math.min(ControlMetrics.marginThumbHover, ControlMetrics.cardMargin) : ControlMetrics.marginThumbHover
+    // The card's frame owns its last pixel at every size, including while dragging.
+    readonly property real _frameRoom: inMargin || edgeToEdge ? Theme.line.HAIR : 0
+    readonly property real thumbWidth: Math.max(0, Math.min(
+        wide ? ControlMetrics.marginThumbHover : ControlMetrics.marginThumb, _across - _frameRoom))
     property real _thumb: thumbWidth
     Behavior on _thumb { NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motion.FAST; easing.type: Theme.motion.EASE } }
     implicitWidth: orientation === Qt.Vertical ? (inMargin ? ControlMetrics.cardMargin : Theme.size.SCROLLBAR) : Theme.size.CONTROL
@@ -30,7 +33,7 @@ T.ScrollBar {
     // perfettamente centrata nel suo spazioÂ»: 5 pixels of air on the content's side, 3 on the border's, at scale 2)
     readonly property real _ratio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     leftPadding: orientation === Qt.Horizontal ? Theme.radius.CARD
-        : Math.round((width - (inMargin || edgeToEdge ? Theme.line.HAIR : 0) - _thumb) / 2 * _ratio) / _ratio
+        : Math.round((width - _frameRoom - _thumb) / 2 * _ratio) / _ratio
     rightPadding: orientation === Qt.Horizontal ? Theme.radius.CARD : width - leftPadding - _thumb
     minimumSize: Math.min(1, Theme.size.CONTROL / Math.max(1, orientation === Qt.Vertical ? availableHeight : availableWidth))
     visible: size < 1

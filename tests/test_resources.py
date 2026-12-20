@@ -135,7 +135,9 @@ class Shares(Base):
 
     def test_watch_snapshot_serves_cache_limits_until_the_next_read(self):
         memory = mock.Mock(return_value=(8 * GIB, 4 * GIB))
-        with mock.patch.object(resources, "system_memory", memory), mock.patch.object(resources, "_WATCH", [True]):
+        with (mock.patch.object(resources, "system_memory", memory),
+              mock.patch.object(resources, "memory_is_short", return_value=False),
+              mock.patch.object(resources, "_WATCH", [True])):
             resources.look()
             for _ in range(25):
                 self.assertEqual(resources.cache_limit("results"), GIB // 2)

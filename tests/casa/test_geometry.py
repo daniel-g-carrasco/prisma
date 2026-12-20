@@ -56,7 +56,7 @@ class GeometryTests(WorkbenchFixture, unittest.TestCase):
         window.setProperty('toolbarMode', 'small')
         _pointer.pump(800)
         records = measure(window, design)
-        self.assertTrue({'status', 'ink', 'group', 'button', 'header', 'card', 'phase'} <=
+        self.assertTrue({'status', 'ink', 'group', 'button', 'bar-thing', 'card', 'phase'} <=
                         {r['kind'] for r in records})
         for row in records:
             with self.subTest(element=row['name'], kind=row['kind']):

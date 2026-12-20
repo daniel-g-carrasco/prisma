@@ -66,7 +66,7 @@ def contents(name, blob, depth=0, budget=None):
         budget = [256 * 1024 * 1024, 20000]
     yield name
     stream = io.BytesIO(blob)
-    if not (name.lower().endswith(".zip") or blob.startswith((b"PK\x03\x04", b"PK\x05\x06"))
+    if not (name.lower().endswith((".zip", ".whl")) or blob.startswith((b"PK\x03\x04", b"PK\x05\x06"))
             or zipfile.is_zipfile(stream)):
         yield decode(blob)
         return

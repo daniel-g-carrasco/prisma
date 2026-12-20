@@ -127,3 +127,28 @@ def read_json(path: Path) -> tuple[object, str | None]:
             raise
         data = json.loads(backup.read_text(encoding="utf-8"))
         return data, f"{path.name} could not be read ({type(error).__name__}: {error}); the previous save was opened"
+
+
+def try_lock(fd: int) -> bool:
+    """The system's lock on the first byte of an open file, without waiting: False when another process has it."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def unlock(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_UN)

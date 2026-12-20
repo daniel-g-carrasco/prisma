@@ -323,24 +323,6 @@ class ThemeTokens(QObject):
         colours = {key: [c.name() for c in pair] for key, pair in tints(level, self._colors, self._dark).items()}
         return colours | {'width': size_hint(text, font, design.Size.CHIP, reserve='88').width()}
 
-    @Slot(str, float, int, result='QVariantMap')
-    def glyphAxis(self, text, size, weight):
-        """Where a sign's ink stands, from the font's outline, in pixels from the pen's origin on the baseline: `axis`
-        the middle of its lowest separate piece (the dot of «?» or «!»), `top` and `bottom` its ink's edges (R596:
-        HelpMark centres the «?» by its dot and its ink, not by its advance and its line box)."""
-        from PySide6.QtGui import QPainterPath
-        font = QFont(self._family)
-        font.setPixelSize(max(1, round(size)))
-        font.setWeight(QFont.Weight(weight))
-        path = QPainterPath()
-        path.addText(0, 0, font, text)
-        pieces = [polygon.boundingRect() for polygon in path.toSubpathPolygons() if polygon.size() > 2]
-        if not pieces:
-            return {'axis': QFontMetricsF(font).horizontalAdvance(text) / 2, 'top': 0.0, 'bottom': 0.0}
-        lowest = max(pieces, key=lambda r: r.center().y())
-        box = path.boundingRect()
-        return {'axis': lowest.center().x(), 'top': box.top(), 'bottom': box.bottom()}
-
     @Slot(str, result=str)
     def translate(self, message):
         return self._translate(message)

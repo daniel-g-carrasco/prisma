@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ifc">
+    <comment>IFC model</comment>
+    <glob pattern="*.ifc"/>
+  </mime-type>
+  <mime-type type="application/x-ifczip">
+    <comment>Compressed IFC model</comment>
+    <glob pattern="*.ifczip"/>
+  </mime-type>
+  <mime-type type="application/x-ifcview">
+    <comment>IFC view</comment>
+    <glob pattern="*.ifcview"/>
+  </mime-type>
+  <mime-type type="application/x-bcfzip">
+    <comment>BCF issues</comment>
+    <glob pattern="*.bcfzip"/>
+  </mime-type>
+</mime-info>

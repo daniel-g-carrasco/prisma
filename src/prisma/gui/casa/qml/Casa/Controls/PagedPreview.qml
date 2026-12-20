@@ -78,6 +78,8 @@ Surface {
         }
     }
     Later { id: updatePageSoon; onTriggered: preview.updatePage() }
+    // once the column has laid the pages at their new size (the flickable may have moved meanwhile)
+    Later { id: placeAgain; onTriggered: { preview.restorePlace(); preview.placing = false; preview.updatePage() } }
     NumberAnimation {
         id: scrollMove; target: preview.contentItem; property: "contentY"
         duration: Theme.reducedMotion ? 0 : Theme.motion.NORMAL
@@ -125,10 +127,56 @@ Surface {
             scrollMove.stop()
             const flick = contentItem, before = Math.max(1, pageWidth)
             const centreX = flick.contentX + width / 2, centreY = flick.contentY + height / 2
+            zooming = true
             zoom = Math.max(minZoom, Math.min(maxZoom, value))
             const k = pageWidth / before
             flick.contentX = Math.max(0, Math.min(contentWidth - width, centreX * k - width / 2))
             flick.contentY = Math.max(0, Math.min(pageColumn.height - height, centreY * k - height / 2))
+            zooming = false
+            keepPlace()
+        }
+        // Daniel 18/12/2026 (Export: «ridimensionando i pannelli laterali la preview del documento scorre»): the place
+        // one reads, the page at the top of the view and how far down it the view begins, is kept when the width
+        // changes (a side panel resized, the window): the pages are drawn larger or smaller and the same line of the
+        // same page stays at the top. A zoom keeps its own centre (zoomTo); a scroll is the new place to keep.
+        property int keptIndex: 0
+        property real keptShare: 0
+        property bool zooming: false
+        property bool placing: false
+        // the pages' places from their ratios, as the column lays them, whatever the order the bindings follow
+        function pageHeight(index) { return Math.round(pageWidth * pageModel.get(index).ratio) + 2 }
+        function pageTop(index) {
+            let y = pageColumn.topPadding
+            for (let i = 0; i < index; ++i) y += pageHeight(i) + pageColumn.spacing
+            return y
+        }
+        // a scroll: the rows are laid out, read them
+        function keepPlace() {
+            if (placing || zooming || !pageRepeater.count) return
+            const top = contentItem.contentY
+            let index = 0
+            for (let i = 1; i < pageRepeater.count; ++i) {
+                const row = pageRepeater.itemAt(i)
+                if (!row || row.y > top) break
+                index = i
+            }
+            const row = pageRepeater.itemAt(index)
+            if (!row) return
+            keptIndex = index
+            keptShare = (top - row.y) / Math.max(1, row.height)
+        }
+        function restorePlace() {
+            if (!pageModel.count) return
+            const index = Math.min(keptIndex, pageModel.count - 1)
+            const room = pageTop(pageModel.count - 1) + pageHeight(pageModel.count - 1) + pageColumn.bottomPadding
+            scrollMove.stop()
+            contentItem.contentY = Math.max(0, Math.min(room - contentItem.height, pageTop(index) + keptShare * pageHeight(index)))
+        }
+        onPageWidthChanged: {
+            if (zooming || !pageModel.count) return
+            placing = true
+            restorePlace()
+            placeAgain.ask()
         }
         function zoomBy(factor) { zoomTo(zoom * factor) }
         function updatePage() {
@@ -143,7 +191,7 @@ Surface {
         }
         Connections {
             target: preview.contentItem
-            function onContentYChanged() { preview.updatePage() }
+            function onContentYChanged() { preview.updatePage(); preview.keepPlace() }
             function onMovementStarted() { scrollMove.stop() }
         }
         contentWidth: Math.max(availableWidth, pageWidth + 2 * Theme.space.XL)
@@ -188,6 +236,7 @@ Surface {
                     activeFocusOnTab: !!root.pageMenu
                     QQC.ContextMenu.menu: root.pageMenu
                     QQC.ContextMenu.onRequested: position => root.menuRequested(pageRow.page)
+                    ContextTap { enabled: !!root.pageMenu; menu: root.pageMenu; onRequested: root.menuRequested(pageRow.page) }
                     Keys.onMenuPressed: event => {
                         if (root.pageMenu) { root.menuRequested(pageRow.page); root.pageMenu.popup(pageRow); event.accepted = true }
                     }

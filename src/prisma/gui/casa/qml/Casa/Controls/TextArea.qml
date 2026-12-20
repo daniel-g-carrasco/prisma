@@ -19,11 +19,14 @@ T.TextArea {
     C.ContextMenu.menu: TextMenu { actions: textCommands }
     function openTextMenu(x, y) { const menu = C.ContextMenu.menu; if (!menu.visible) menu.popup(root, x, y) }
     onPressAndHold: event => root.openTextMenu(event.x, event.y)
+    ContextTap { onRequested: position => root.openTextMenu(position.x, position.y) }
 
     Loader { active: textCommands.pasteError !== ""
         sourceComponent: ToolTip { parent: root; text: textCommands.pasteError; visible: root.hovered } }
     property bool invalid: false
     property bool bare: false
+    property bool framed: false
+    readonly property bool ring: Theme.focusRing(root) || (framed && activeFocus)
     implicitWidth: Theme.size.READING / 2
     implicitHeight: Math.max(bare ? 0 : Theme.size.CONTROL, contentHeight + topPadding + bottomPadding)
     padding: Theme.space.M
@@ -47,6 +50,6 @@ T.TextArea {
     Label { x: root.leftPadding; y: root.topPadding; width: root.availableWidth
         text: root.placeholderText; color: root.placeholderTextColor; visible: !root.length && !root.preeditText; wrapMode: Text.Wrap }
     background: Rectangle { visible: !root.bare; color: Theme.colors.field; radius: Theme.radius.CONTROL
-        border.width: Theme.focusRing(root) ? Theme.line.FOCUS : Theme.line.HAIR
-        border.color: !root.enabled ? "transparent" : (root.invalid || textCommands.pasteError !== "") ? Theme.colors.danger : Theme.focusRing(root) ? Theme.colors.focus : root.hovered ? Theme.colors.field_line : "transparent" }
+        border.width: root.ring ? Theme.line.FOCUS : Theme.line.HAIR
+        border.color: !root.enabled ? "transparent" : (root.invalid || textCommands.pasteError !== "") ? Theme.colors.danger : root.ring ? Theme.colors.focus : root.framed || root.hovered ? Theme.colors.field_line : "transparent" }
 }

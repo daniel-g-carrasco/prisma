@@ -17,6 +17,8 @@ Item {
     // R632: the head's row left of the «?» and the cross, where the title stands: a band laid there (the docked cards'
     // tabs, Shell/DockPanel.qml) takes the title's place, and the row is as tall as the taller of the two
     readonly property Item headRow: extras
+    // the title's words in the head (Shell/DockPanel.qml lays on them the grip that carries a docked card)
+    readonly property Item titleItem: titleLabel
     default property alias content: body.data
     readonly property Item bodyItem: body
     property bool flush: false
@@ -33,41 +35,62 @@ Item {
     // R518: inside an M.Dialog the window is the frame: no ground, no line, no title (the window's), no margins
     property bool bare: false
     readonly property real titleHeight: Math.ceil(Theme.measureText(title, "title").height)
-    implicitHeight: bare ? body.childrenRect.height : heading.y + heading.height + body.childrenRect.height + Theme.layout.PAD + ControlMetrics.titleGap
+    implicitHeight: bare ? body.childrenRect.height : body.y + body.childrenRect.height + (flush ? (foot.shown ? foot.height + 2 * headInset + Theme.line.HAIR : 0) : _side)
     implicitWidth: Theme.size.READING
     // over the hit area a panel lays on its title to carry it (DockPanel's TitleDrag): what takes a click in the head
     // (the «?» beside the title, the cross) takes it, the title's text lets it through
-    // R740: with a margin of its own (a docked card) the title stands on the body's left line too
-    readonly property real titleX: ControlMetrics.cardMargin
-    // R755 applies to the tabs replacing the title. Commands follow the title instead.
-    readonly property real headTop: bodyMargin >= 0 ? bodyMargin : ControlMetrics.titleLine
-    readonly property bool separateTools: bodyMargin >= 0 && titleShown && toolsRow.implicitHeight > titleHeight + 2 * (ControlMetrics.titleLine - Theme.line.HAIR)
+    // the bars' margin at the left too (ControlMetrics.headInset)
+    readonly property real titleX: headInset
+    // The title bar (Daniel 18/12/2026: «le barre del titolo, qualsiasi elemento contengano, che sia testo, dei tasti,
+    // linguette, ecc, devono avere le stesse dimensioni, e da tutti gli elementi ci devono essere gli stessi spazi»):
+    // every bar is ControlMetrics.headBar high, a control's height with headInset above and under it. Every thing in it
+    // is a control high and in its middle (the title's words in the middle of their box, the tabs, the preview's tools,
+    // the «?», the cross: their boxes, the hover's ground included), the first and the last headInset from the sides,
+    // ControlMetrics.headGap between two. The title or a group's tabs take the room the others leave. The rows under
+    // the bar (a subtitle, a job, a band of the user's own) stand headInset under it.
+    readonly property real headInset: ControlMetrics.headInset
+    readonly property real headTop: headInset
+    readonly property real headGap: ControlMetrics.headGap
+    readonly property real controlHeight: Theme.size.CONTROL
+    readonly property bool separateTools: bodyMargin >= 0 && titleShown && toolsRow.implicitHeight > controlHeight
     readonly property real toolWidth: separateTools ? 0 : toolsRow.implicitWidth
-    readonly property real _titlePad: separateTools ? 0 : Math.max(0, Math.ceil((toolsRow.implicitHeight - titleHeight) / 2))
+    // what stands right of the title or the tabs, each with the gap before it
+    readonly property real _trail: (toolWidth > 0 ? toolWidth + headGap : 0) + (help.visible ? help.width + headGap : 0)
+                                   + (closable ? close.width + headGap : 0)
     Item { id: heading; parent: root; x: root.titleX; width: parent.width-2*x; z: 2
-        y: root.headTop - (root.titleShown ? root._titlePad : 0)
+        y: root.headTop
         visible: !root.bare
-        height: !root.bare && (root.title || root.closable || extras.children.length > 1 || toolsRow.implicitWidth > 0) ? Math.max(root.titleHeight, extras.implicitHeight, root.separateTools ? 0 : toolsRow.implicitHeight, root.closable ? close.height : 0) : 0
-        Flow { id: extras; anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width-(root.toolWidth > 0 ? root.toolWidth + Theme.space.S : 0)-(root.closable ? close.width+Theme.space.S : 0)
-                                           -(help.visible ? help.width+Theme.space.M : 0)); spacing: Theme.space.M
-            Label { text: root.title; textStyle: "title"; color: Theme.colors.text; width: Math.min(implicitWidth, extras.width)
-                topPadding: root._titlePad; bottomPadding: root._titlePad; height: root.titleHeight + 2 * root._titlePad
+        height: !root.bare && (root.title || root.closable || extras.children.length > 1 || toolsRow.implicitWidth > 0) ? root.controlHeight : 0
+        Row { id: extras
+            readonly property bool cardHead: true
+            // what the card's own puts beside the title (headerExtra), each with the gap before it
+            readonly property real othersWidth: {
+                let room = 0
+                for (const child of children) if (child !== titleLabel && child.visible && child.width > 0) room += child.width + spacing
+                return room
+            }
+            width: Math.max(0, parent.width - root._trail); height: parent.height; spacing: root.headGap
+            Label { id: titleLabel; text: root.title; textStyle: "title"; color: Theme.colors.text
+                width: Math.max(0, extras.width - extras.othersWidth); height: extras.height; verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight; visible: text !== "" && root.titleShown }
         }
-        Row { id: toolsRow
+        Row { id: toolsRow; objectName: "cardToolsRow"
+            readonly property real cardTitleBaseline: !root.separateTools && titleLabel.visible
+                ? extras.y + titleLabel.y + titleLabel.baselineOffset - y : -1
             parent: root.separateTools ? toolBand : heading
-            anchors.right: root.separateTools ? toolBand.right : help.visible ? help.left : close.visible ? close.left : heading.right
-            anchors.verticalCenter: parent.verticalCenter; spacing: Theme.space.XS
+            x: root.separateTools ? toolBand.width - width
+                                  : (help.visible ? help.x : root.closable ? close.x : heading.width + root.headGap) - root.headGap - width
+            y: (parent.height - height) / 2; spacing: root.headGap
         }
         HelpMark { id: help; objectName: root.helpName; visible: !root.bare && root.helpShown
-            x: Math.round((root.closable ? close.x-Theme.space.S : parent.width)-width); y: Math.round((parent.height-height)/2)
+            width: root.controlHeight; height: root.controlHeight
+            x: (root.closable ? close.x - root.headGap : parent.width) - width
             helpKey: root.helpKey; helpPlace: "card" }
-        // R632: in the middle of the row (its title's, or the taller band laid in it)
-        Button { id: close; objectName: "cardClose"; x: parent.width-width; y: (parent.height-height)/2
-            visible: root.closable; width: 20; height: 20; padding: 0; flat: true; focusPolicy: Qt.NoFocus
+        Button { id: close; objectName: "cardClose"; x: parent.width-width
+            width: root.controlHeight; height: root.controlHeight
+            visible: root.closable; compact: true; flat: true; focusPolicy: Qt.NoFocus
             tip: root.closeTip; Accessible.name: root.closeTip
-            contentItem: Icon { name: "control:close"; color: Theme.colors.muted }
-            background: Rectangle { radius: Theme.radius.INNER; color: close.hovered ? Theme.colors.hover : "transparent" }
+            iconName: "control:close"
             onClicked: root.closed() }
     }
     // Room between the heading and the body for a band of the user's own (R528: the docked cards' tabs).
@@ -83,7 +106,7 @@ Item {
     property real bodyHeight: -1
     Item { id: body; parent: root; x: root.flush ? 0 : root._side
         readonly property bool flushZone: root.flush
-        y: root.flush ? seam.y + seam.height : (root.bare ? 0 : heading.height ? headerStack.y + headerStack.height + (root.bodyMargin >= 0 ? root.bodyMargin : ControlMetrics.titleGap) : root._side + root.bodyTop)
+        y: root.flush ? seam.y + seam.height : (root.bare ? 0 : seam.hasHead ? headerStack.y + headerStack.height + root.headInset : root._side + root.bodyTop)
         width: root.bodyWidth >= 0 ? root.bodyWidth : Math.max(0, parent.width-2*x)
         height: root.bodyHeight >= 0 ? root.bodyHeight : Math.max(0, (root.flush ? footLine.y : parent.height-root._side)-y) }
 
@@ -92,8 +115,8 @@ Item {
     onWorkingChanged: if (!working) showJob = false
     Timer { running: root.working; interval: Theme.motion.SIGN; onTriggered: root.showJob = root.working }
     Column { id: headerStack; parent: root
-        x: ControlMetrics.cardMargin; width: Math.max(0, parent.width - 2*x)
-        y: heading.height ? heading.y + heading.height + root.bodyTop + (height ? spacing : 0) : ControlMetrics.headPad + root.bodyTop
+        x: root.headInset; width: Math.max(0, parent.width - 2*x)
+        y: heading.height ? heading.y + heading.height + root.bodyTop + (height ? root.headInset : 0) : root.headInset + root.bodyTop
         spacing: Theme.space.S
         Item { id: toolBand; width: parent.width; height: root.separateTools ? toolsRow.implicitHeight : 0 }
         Label { visible: !root.showJob && text !== ""; text: root.subtitle; width: parent.width
@@ -106,7 +129,7 @@ Item {
     }
     Rectangle { id: seam; parent: root; objectName: "cardSeam"
         readonly property bool hasHead: heading.height > 0 || headerStack.implicitHeight > 0
-        y: hasHead ? headerStack.y + headerStack.height + ControlMetrics.headPad : 0
+        y: hasHead ? headerStack.y + headerStack.height + root.headInset : 0
         width: parent.width; height: root.flush && (hasHead || root.showJob) ? (root.showJob ? ControlMetrics.progressThread : Theme.line.HAIR) : 0
         color: Theme.colors.line
         Loader { anchors.fill: parent; active: root.showJob
@@ -115,9 +138,9 @@ Item {
     }
     Rectangle { id: footLine; parent: root; width: parent.width; color: Theme.colors.line
         height: foot.shown ? Theme.line.HAIR : 0
-        y: foot.shown ? foot.y - ControlMetrics.headPad - height : parent.height }
+        y: foot.shown ? foot.y - root.headInset - height : parent.height }
     // as the head's rows: never hidden by itself, `shown` while a button in it is
     Row { id: foot; parent: root; readonly property bool shown: implicitWidth > 0; spacing: Theme.space.S
-        anchors.right: parent.right; anchors.rightMargin: ControlMetrics.cardMargin
-        anchors.bottom: parent.bottom; anchors.bottomMargin: ControlMetrics.headPad }
+        anchors.right: parent.right; anchors.rightMargin: root.headInset
+        anchors.bottom: parent.bottom; anchors.bottomMargin: root.headInset }
 }

@@ -586,8 +586,8 @@ msgstr "The Super (Windows) key belongs to the system and to Niri"
 msgid "The arrangement you left for this shape of the window is back."
 msgstr "The arrangement you left for this shape of the window is back."
 
-msgid "The code is copied: restart the app's server in the assistant. The first time, add the server with the line for Claude Code or for Codex, then copy the code again."
-msgstr "The code is copied: restart the app's server in the assistant. The first time, add the server with the line for Claude Code or for Codex, then copy the code again."
+msgid "Copy the code only for the assistant you want to connect. Restart its server after copying."
+msgstr "Copy the code only for the assistant you want to connect. Restart its server after copying."
 
 msgid "The colour is used as it is."
 msgstr "The colour is used as it is."
@@ -779,3 +779,12 @@ msgstr "Automatic"
 
 msgid "Use all resources"
 msgstr "Use all resources"
+
+msgid "Previous month"
+msgstr "Previous month"
+
+msgid "Next month"
+msgstr "Next month"
+
+msgid "Choose a date"
+msgstr "Choose a date"

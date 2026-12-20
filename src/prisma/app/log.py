@@ -2,7 +2,7 @@
 """Unexpected failures said out loud, and kept. What goes wrong in a thread,
 in a callback or in the main loop must at least reach stderr (the journal,
 when it runs as a service; the console, from the sources), with its
-traceback, instead of vanishing with the thread or the idle source that
+exception category, instead of vanishing with the thread or the idle source that
 raised it. Never `except Exception: pass`: a failure nobody hears of is a
 bug nobody can fix.
 
@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import sys
 import threading
-import traceback
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -84,10 +83,18 @@ def note(text: str) -> None:
 
 
 def complain(where: str, error: BaseException) -> None:
-    """A failure, with its traceback: "<name>: <where>: <kind>: <error>"
-    and then the traceback, on stderr and in the file if there is one."""
-    detail = "".join(traceback.format_exception(error)).rstrip()
-    _write(f"{_name}: {where}: {type(error).__name__}: {error}\n{detail}")
+    """Only raise errors with a fixed code identifier as operation, never user data."""
+    details = []
+    operation = getattr(error, "operation", None)
+    if type(operation) is str and operation.isascii() and operation.isidentifier() and len(operation) <= 64:
+        details.append(operation)
+    for field in ("errno", "winerror", "hresult"):
+        value = getattr(error, field, None)
+        if type(value) is int and -(1 << 31) <= value < (1 << 32):
+            number = f"0x{value & 0xFFFFFFFF:08X}" if field == "hresult" else str(value)
+            details.append(f"{field} {number}")
+    suffix = f" [{', '.join(details)}]" if details else ""
+    _write(f"{_name}: {where}: {type(error).__name__}{suffix}")
 
 
 def install_excepthook(tell: Callable[[str], None] | None = None) -> None:
@@ -105,7 +112,7 @@ def install_excepthook(tell: Callable[[str], None] | None = None) -> None:
             try:
                 _tell(f"{kind.__name__}: {error}")
             except Exception as again:          # noqa: BLE001  the teller failing must not hide the error
-                _write(f"{_name}: telling: {type(again).__name__}: {again}")
+                complain("telling", again)
 
     def thread_hook(args):
         hook(args.exc_type, args.exc_value, args.exc_traceback)

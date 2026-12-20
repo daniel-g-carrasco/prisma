@@ -122,6 +122,7 @@ Item {
             width: loader.width
             enabled: root.spec.enabled
             placeholderText: root.spec.mixed === true ? root.spec.mixedText : ""
+            suggestions: root.interactive ? root.spec.suggestions || null : null
             textActions.numericPolicy: root.spec.kind === "number" ? ({unit: root.spec.unit || "", kind: "", minimum: root.spec.minimum, maximum: root.spec.maximum, decimals: root.spec.decimals, locale: Qt.locale()}) : null
             textActions.description: root.spec.tip
             textActions.identity: root.backend.epoch

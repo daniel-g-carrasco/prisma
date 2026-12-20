@@ -1,6 +1,6 @@
 # Contributing to Prisma
 
-Prisma opens IFC STEP models through a separately installed shared engine. A source checkout can start the window and run the shell checks before the engine is installed.
+The repository includes the shared IFC reader and 3D scene as a pinned, pure Python wheel. Both desktop packages install it at build time.
 
 ## Language
 
@@ -17,26 +17,40 @@ python -m venv .venv
 Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell, or with `source .venv/bin/activate` on Linux. Then run these commands in the same shell.
 
 ```sh
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,mcp]" -r build-aux/geometry.txt
+python -m pip install --no-deps --require-hashes -r build-aux/engine.txt
+python -m pip check
 python tools/compile_po.py --python
 python -m prisma
 ```
 
 Add `--language it` to launch the Italian interface. Use `python -m prisma --help` for the available options. On minimal Linux installations, install the Qt runtime libraries listed in [Checks](.github/workflows/test.yml).
 
-## Enable IFC opening
+## Desktop packages
 
-The current engine wheel is built locally from the Meridiana development Git tree at
-`cdb731c67139784b025b841d81315b64ed95e0c1`. You need access to a checkout containing that commit or a wheel built from it.
-From the activated Prisma environment, pass that checkout to the builder and install the result.
+Run the [desktop build](.github/workflows/build.yml) manually for unsigned artifacts. Only a stable version tag matching both version declarations invokes the [release workflow](.github/workflows/release.yml). It checks the inventories, signs each file with minisign, includes the release tag in the signed comment and verifies the signatures before publication. A separate publisher imports the verified bundle into the shared Flatpak repository at flatpak.neistar.com.
 
-```sh
-python tools/build_ifc_engine.py ../meridiana
-python -m pip install ./dist/meridiana_ifc-0.2.0+cdb731c6-py3-none-any.whl
-python -m prisma
+Protect main and stable tags. Require reviewers for the release environment and keep MINISIGN_SECRET_KEY in that environment only. The verification key comes from the approved app revision. The shared publisher manages the repository signing key. Both signed desktop file lists include native libraries. The separate signing tool record identifies the binaries used. These lists provide traceability only, with no OSV coverage for native libraries.
+
+For a Windows build, start in a clean CPython 3.12 x64 environment with Inno Setup 6 on PATH. The lock includes PyInstaller, the build backend and the desktop dependencies. Review changes to the lock and the platform inventories together.
+
+```powershell
+python -m pip install --only-binary=:all: --require-hashes -r build-aux/windows/requirements.txt -r build-aux/engine.txt
+python -m pip install --no-deps --no-build-isolation -e ".[mcp]"
+python -m pip check
+python tools/compile_po.py --python
+python -m PyInstaller build-aux/windows/prisma.spec
+$version = python -c "from prisma import __version__;print(__version__)"
+ISCC "/DAppVersion=$version" build-aux/windows/prisma.iss
 ```
 
-The builder reads the committed Python reader, the separate Qt adapter and the entire Scene3D module directly from Git. It preserves the QML, JavaScript and shaders byte for byte. The default installation and CI still work without the engine. A different engine revision cannot open models in this checkout.
+For an isolated test, compile again with `/DTestBuild=1 /Fprisma-prova` to omit registry entries and shortcuts. Run `python tools/check_installer.py dist/prisma-prova.exe NEW_TEST_DIRECTORY`. The hosted Windows runner also checks the registered Open With commands in a disposable profile.
+
+The Linux manifest uses KDE 6.11. Build with `flatpak-builder --user --default-branch=stable --repo=repo build-dir build-aux/flatpak/io.github.daniel_g_carrasco.prisma.yml`. The launcher selects the packaged Qt libraries and QML plugins. The desktop entry uses Flatpak file forwarding. For either installed package, `--smoke-test -- MODEL.ifc` exercises the worker, the model and the viewport in an isolated offscreen window.
+
+## Refresh the shared engine
+
+To rebuild the wheel, use `python tools/build_ifc_engine.py ../meridiana` with the Git revision in `src/prisma/app/engine_version.py`. Only maintainers refreshing the pin need that upstream tree. The wheel contains the Python sources, Qt adapter, Scene3D module and licence. Check the archive contents, replace the wheel in `build-aux/flatpak/` and update its SHA-256 in `build-aux/engine.txt` and `python3-meridiana-ifc.json` together. Check the geometry requirements and the data-only worker schemas when advancing the pin.
 
 To reproduce the opening check, run the IFC tests with the wheel installed. The tests create synthetic IFCs in a temporary directory and exercise the process bridge, scene placement, nearest-hit selection across files with matching STEP numbers, source identity, and properties. They cover unreadable files and files with missing contour references.
 
@@ -49,6 +63,20 @@ For a graphical check, start Prisma normally with a GPU-backed Qt Quick renderer
 When geometry references are missing, Prisma shows the faces it can read and names the affected model in a warning. If the file has no displayable geometry, Prisma explains why and keeps the open scene and selection. Meridiana uses the same contour reader and reports omissions in its import preview or explains why there is no geometry to import.
 
 Turn on **Section box** and drag one face across both models. Click the remaining geometry to check ownership. Rotate the box, then align it to a visible IFC face. **Reset section** should restore the initial bounds and orientation while retaining the models and selection. Toggle the box off to recover the full view.
+
+## Check revisions
+
+Run the viewer tests above with the pattern "test_revisions.py" for the process, filtering and export checks.
+The upstream test_ifc_revisions module exercises metric conversion, tessellation, origin changes and uncertain matches.
+
+The engine reads supported products sequentially in two scans. It compares geometry in local metric coordinates
+using bounds, surface area, first and second moments and the distribution of normals. These signatures tolerate
+different diagonals on planar faces but can miss distinct shapes with the same moments. Translation uses the
+world-space centre, or placement for a resized or rotated object. The movement tolerance is 0.1 mm.
+A single IfcMapConversion contributes its origin. Rotated or scaled map grids require prior alignment.
+A shared shift of a strict majority of at least two matched products is reported separately and subtracted.
+Properties cover the viewer's identity fields, direct and inherited sets and quantities. SI prefixes and
+conversion-based measures use base units. Free text is compared literally.
 
 ## Read IFC properties over stdio
 
@@ -82,10 +110,7 @@ wheel digest and build commit to the dependencies installed on each runner.
 The weekly check reruns the dependency resolution and queries OSV for PyPI
 advisories.
 
-Prisma currently provides source installation. The wheel does not contain the
-IFC engine, and the checks cover PyPI package advisories. The Qt libraries
-inside the wheels and any future native distribution require their own
-inventory and advisory coverage.
+The Python package alone requires the engine installation above. The desktop build inventories Windows dependencies and the packages and runtime of the Flatpak. PyPI advisory checks do not cover every native library inside a wheel.
 
 ## Architecture
 
@@ -97,10 +122,14 @@ The shared Python modules and Casa sources are tracked by SHA-256 in `impronte/`
 
 The cancellable process job calls the shared STEP reader, mesh builder, catalogue and triangle index. Prisma converts the indexed positions to the Quick 3D axes and presents the mesh and properties through Casa. Selection uses the same triangles as rendering and carries the model source, model instance, source revision, STEP id and, when unambiguous, GlobalId. The properties panel shows the literal GlobalId provided by the source.
 
-The scene uses one render origin and places the models using their metric coordinates after IFC unit conversion and placements. Models from different coordinate reference systems need alignment before opening. Each successful addition appends render pieces to the scene and keeps the earlier delegates and geometry. The shared section box restricts picking to the same interval used for rendering. Sectioning clips the visible triangles and leaves cut surfaces open. Live MCP window control and packaged distributions remain open.
+The scene uses one render origin and places the models using their metric coordinates after IFC unit conversion and placements. Models from different coordinate reference systems need alignment before opening. Each successful addition appends render pieces to the scene and keeps the earlier delegates and geometry. The shared section box restricts picking to the same interval used for rendering. Sectioning clips the visible triangles and leaves cut surfaces open.
+
+To control a live viewer, choose File > Help > Connect an assistant and grant navigation. Use `python -m prisma --mcp --window clipboard` with the code supplied by the window. To print a setup command, use `python -m prisma --mcp-config codex` or `--mcp-config claude-code`. Send the current context with `select_object`, `fit_scene`, `orient_view`, `set_projection`, `set_section`, `reset_section`, `rotate_section` and `align_section`. These tools only affect the current window. The client cannot request session trust.
+
+The shared engine validates `.ifcview` documents against loaded revisions before applying any state. Camera and section coordinates are relative to the stored origin. Measurement points use metric IFC coordinates. Reordering the same models can change the origin, so the engine translates the camera and box on restore.
 
 Both viewers use the same cancellable job. It accepts a STEP file or the first IFC member of an IFCZIP archive, scans independent byte ranges, then sends bounded, indexed geometry batches. The first chunk previews an empty scene. An addition leaves the previous scene available until its catalogue is ready. Translated copies of the same representation can share a GPU instance table. The camera rejects groups outside its field of view. Large models use temporary product boxes during navigation and return to full detail after a pause. When those boxes exceed one batch, the viewer groups neighbouring products while preserving each group’s full extent. Picking always uses the exact indexed faces. Removing one layer keeps the original render origin and the identities of the remaining layers until the scene is empty.
 
 The shared scene uses metres relative to the XY centre and bottom of the first layer, after IFC placement and unit conversion. Scene X, Y, Z correspond to east, up and south. Camera position, target, ray intervals and box limits use this frame. The camera quaternion is scalar-first. A hit includes the original point in source metres and an instance and revision token. Never restore a selection by STEP number alone.
 
-The engine owns the camera, projections, cube, indexed buffers, pick interval, section tools and materials. The Prisma host supplies the theme, input bindings and model properties. Meridiana supplies its own solar lighting and plant geometry. When changing the engine pin, compare both renderers with the upstream synthetic scene pair, including the first object after the second opens.
+The engine owns the camera, projections, cube, indexed buffers, pick interval, section tools and materials. SceneNavigation owns gesture routing, speed, animation, pivots and shortcuts. The Prisma host supplies the theme, Casa input surface and model properties. View > 3D navigation chooses the same profiles as Meridiana. With the section box active, double-click a diamond or use Look at section to face the cut. Escape restores the previous camera. Meridiana supplies its own solar lighting and plant geometry. When changing the engine pin, compare both renderers with the upstream synthetic scene pair, including the first object after the second opens.

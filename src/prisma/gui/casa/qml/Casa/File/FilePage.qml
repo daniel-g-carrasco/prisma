@@ -134,7 +134,7 @@ Rectangle {
                             objectName: navColumn.shown ? "fileNav_" + modelData : ""
                             width: navColumn.width
                             height: separator ? 2 * Theme.space.S + 1 : spacer ? Math.max(0, navScroll.height - 10 * Theme.size.NAV - 3 * (2 * Theme.space.S + 1) - 13 * Theme.space.XXS) : Theme.size.NAV
-                            enabled: !separator && !spacer
+                            enabled: !separator && !spacer && (modelData !== "new" || root.backend.canNew !== false)
                             flat: true
                             text: root.backend.words[modelData] || modelData
                             iconName: ({back:"arrow-left", settingsBack:"arrow-left", new:"file-plus", open:"folder-open", save:"save", registry:"library", export:"upload", catalogues:"library", preferences:"settings", help:"circle-question-mark", quit:"log-out", appearance:"eye", navigation:"select", keyboard:"keyboard", assistant:"wand", report:"file-text", maps:"map", performance:"zap", privacy:"lock"})[modelData] || ""

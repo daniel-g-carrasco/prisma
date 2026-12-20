@@ -29,11 +29,14 @@ sys.dont_write_bytecode = True
 import argparse
 import io
 import json
+import tempfile
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
+sys.path.insert(0, str(ROOT / 'tools'))
+from compile_po import compile_python
 from casa.source_check import (BINARY_ASSETS, adoptable_files, digest, normalized, renamed,
                                qml_snapshot_member, snapshot_blob, source_patch)
 
@@ -123,7 +126,20 @@ def refresh(root, extra_archive=None):
         name = row['file'].replace('src/*/gui/casa/', f'{casa.relative_to(root).as_posix()}/', 1)
         listed.add(name)
         path, method = root / name, row['method']
-        if method == 'compiled' or not path.is_file():
+        if method == 'compiled':
+            # Rebuild from the approved sources, never from a binary left in the worktree.
+            po = root / 'po/casa' / Path(row['origin']['file']).name
+            member = f'provenance/catalogues/{po.stem}.mo'
+            with tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / 'casa.mo'
+                compile_python(po, output)
+                compiled = output.read_bytes()
+            if members.get(member) != compiled:
+                members[member] = compiled
+                notes.append(f'catalogue in the archive: {name}')
+            row['sha256'] = digest(compiled, True)
+            continue
+        if not path.is_file():
             continue
         binary = path.suffix in BINARY_ASSETS
         value = path.read_bytes()

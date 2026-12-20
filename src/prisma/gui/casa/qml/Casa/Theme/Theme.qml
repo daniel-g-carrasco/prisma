@@ -71,10 +71,6 @@ QtObject {
     }
 
     // R596: where a sign's ink stands in the font (ThemeTokens.glyphAxis): the middle of its lowest piece, its top, its bottom
-    function glyphAxis(text, size, weight) {
-        const currentRevision = root.revision
-        return _casa_tokens.glyphAxis(text, size, weight)
-    }
 
     function textBlockInk(text, width, style, condensed) {
         const revision = root.revision

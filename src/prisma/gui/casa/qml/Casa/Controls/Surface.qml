@@ -26,7 +26,12 @@ Item {
         }
         return false
     }
-    readonly property bool needsMask: maskContent && !edgeToEdge && !sharesSurface
+    // Content that meets the corners and would cost a layer at every frame (the plan and the 3D view, Daniel 14/12/2026:
+    // «bordo a bordo»): the corners outside the frame's curve are covered with the ground behind the surface instead,
+    // a ring cut by the surface's own rectangle, under the frame. No layer, no texture of the whole content.
+    property bool capCorners: false
+    property color capColor: Theme.colors.window
+    readonly property bool needsMask: maskContent && !capCorners && !edgeToEdge && !sharesSurface
     property bool rounded: true
     readonly property real radius: !rounded || edgeToEdge ? 0 : surfaceKind === "card" ? Theme.radius.CARD
                                   : surfaceKind === "view" ? Theme.radius.CONTROL : Theme.radius.CONTROL
@@ -140,6 +145,16 @@ Item {
         // Keep ownership of the source while hidden; the raster itself only captures when visible.
         RasterSurface { id: raster; anchors.fill: parent
             source: root.software && root.needsMask ? contents : null; visible: source !== null }
+        Item {
+            objectName: "surfaceCaps"
+            anchors.fill: parent; clip: true; visible: root.capCorners && root.radius > 0
+            Rectangle {
+                readonly property real reach: root.radius
+                x: -reach; y: -reach; width: parent.width + 2 * reach; height: parent.height + 2 * reach
+                color: "transparent"; radius: root.radius + reach
+                border.width: reach; border.color: root.capColor
+            }
+        }
         // The frame is a sibling above the entire content, including opaque slots.
         Rectangle { id: frame; anchors.fill: parent; color: "transparent"; radius: root.radius; visible: root.frameVisible
             border.color: root.borderColor; border.width: root.edgeToEdge ? 0 : root.borderWidth; z: 1000000 }

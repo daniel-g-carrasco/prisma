@@ -9,10 +9,15 @@ import Casa.Theme
 // grows with what is written up to a cap and then scrolls (GrowingField). Inside margins the kit's least (Theme.space.S),
 // as wide as the text needs up to ControlMetrics.noteBubble.
 // - It opens on an item (openOn) with the text it has; the pointer turns to that item.
-// - Its text is kept, never thrown away: whatever closes it (Esc, Ctrl+Return, a click elsewhere, the keyboard taken
-//   to another place of the window, a menu or a modal window that comes, the scroll of what holds the item) tells `committed`
-//   with the text before and after, once, when it changed. An empty text is the app's to read: a note taken away.
-// - Return breaks the line; Ctrl+Z and Ctrl+Y (also Ctrl+Shift+Z) undo and redo the typing while the text is open.
+// - The keys are the kit's inline editing (Daniel 18/12/2026 on Quotario's note, as CellText): Return confirms and
+//   closes, Shift+Return breaks the line, Esc throws the changes away and closes (a note that was empty stays empty:
+//   the app is told nothing). Ctrl+Z and Ctrl+Y (also Ctrl+Shift+Z) undo and redo the typing while the text is open.
+// - Whatever else closes it keeps the text, never thrown away: Ctrl+Return, a click elsewhere, the keyboard taken to
+//   another place of the window, a menu or a modal window that comes, the scroll of what holds the item, an action.
+//   It tells `committed` with the text before and after, once, when it changed. An empty text is the app's to read: a
+//   note taken away.
+// - The button that opens it opens and closes it: name it in `toggles` (a bar's command, whose press closes the note as
+//   any press outside); its click then asks `toggled()`, true once when that press closed the note.
 // What the app does with the text (where it is saved, its history of changes, a window of all the notes) is the
 // app's. docs/31-note-e-commenti.md says when to use it.
 Popup {
@@ -28,15 +33,36 @@ Popup {
     property var flicks: []
     readonly property alias field: field
     readonly property string text: field.text
+    // the buttons that open and close it (see the head of this file)
+    property var toggles: []
     property string _before: ""
     property bool _keepFocusAway: false
+    property bool _cancelled: false
+    property bool _toggled: false
+    // closed in this turn of the events: a toggle's press that comes now is the press that closed it
+    property bool _justClosed: false
+    property Later settled: Later { onTriggered: root._justClosed = false }
     function openOn(item, text) {
         if (opened && parent === item) return
         if (opened) close()
+        _toggled = false
         parent = item
         _before = text
         field.text = text
         open()
+    }
+    // Esc: the text as it was when it opened, nothing told
+    function cancel() {
+        if (!opened) return
+        _cancelled = true
+        field.text = _before
+        close()
+    }
+    // the click of a toggle: true once when its press closed the note (it must not open it again)
+    function toggled() {
+        const was = _toggled
+        _toggled = false
+        return was
     }
     // the keyboard went to the window (checked again a turn later: a focus that only passed through stays)
     function closeAway() {
@@ -58,12 +84,29 @@ Popup {
     align: "center"
     gap: Theme.space.XXS
     padding: Theme.space.S
-    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
+    // Esc is the note's own (cancel), not Qt's closing
+    closePolicy: T.Popup.CloseOnPressOutsideParent
     onOpened: { _keepFocusAway = false; field.area.forceActiveFocus(); field.area.cursorPosition = field.area.length }
-    onClosed: commit()
+    onClosed: {
+        _justClosed = true
+        settled.ask()
+        if (_cancelled) _cancelled = false
+        else commit()
+    }
     // the closings a turn later, out of the signal that asked them: the note's own (Later), they go with it
     property Later closeLater: Later { onTriggered: root.close() }
     property Later awayLater: Later { onTriggered: root.closeAway() }
+    // a toggle pressed while the note is open, or just closed by that very press (the press outside closes the note
+    // before the button hears it, in the same turn of the events)
+    property Instantiator toggler: Instantiator {
+        model: root.toggles
+        delegate: Connections {
+            required property var modelData
+            target: modelData
+            ignoreUnknownSignals: true
+            function onPressed() { root._toggled = root.opened || root._justClosed }
+        }
+    }
     property Instantiator follower: Instantiator {
         model: root.flicks
         delegate: Connections {
@@ -88,6 +131,9 @@ Popup {
         implicitHeight: column.implicitHeight
         Accessible.role: Accessible.Dialog
         Accessible.name: root.title
+        // Esc from anywhere in the note (its text, an action's button): the changes thrown away
+        Keys.onEscapePressed: event => { root.cancel(); event.accepted = true }
+        Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true }
         // the keyboard taken to the window (a row chosen in a table, Tab out): the note closes, its text kept; a menu or
         // a tooltip of Qt's overlay (the text's own menu) is not the window
         Connections {
@@ -138,12 +184,19 @@ Popup {
                 maxLines: ControlMetrics.growLines + 2
                 placeholderText: root.placeholderText
                 Accessible.name: root.title
+                // Return and Esc are the note's, before any shortcut of the window (an app's Return or Esc on a table)
+                onShortcutOverride: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Escape)
+                        event.accepted = true
+                }
                 onKeyPressed: event => {
                     const control = event.modifiers & Qt.ControlModifier
-                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && control) {
-                        root.close(); event.accepted = true
-                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ShiftModifier)) {
                         field.insertLineBreak(); event.accepted = true
+                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        root.close(); event.accepted = true
+                    } else if (event.key === Qt.Key_Escape) {
+                        root.cancel(); event.accepted = true
                     } else if (event.key === Qt.Key_Y && control) {
                         field.area.redo(); event.accepted = true
                     }

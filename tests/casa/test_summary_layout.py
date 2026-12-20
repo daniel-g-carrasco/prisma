@@ -7,6 +7,7 @@ from pathlib import Path
 import _setup  # noqa: F401
 from PySide6.QtCore import QPointF, QUrl
 from PySide6.QtTest import QTest
+from shiboken6 import delete
 
 from ._surface_probe import until
 from .shell_fixtures.workbench import FIXTURES, WorkbenchFixture
@@ -54,3 +55,14 @@ C.SummarySheet {
                         self.assertLessEqual(child.y() + child.height(), tile.height())
                     self.assertLess(tile.mapToItem(tree, QPointF(0, tile.height())).y(), 0)
         self.assertEqual(rows, {1, 2})
+
+        # A cancelled preload can release a tile's content before its delegate.
+        # Hold the delegate alive while its real QML column goes away.
+        warnings = []
+        engine = self.windows[-1][0]
+        engine.warnings.connect(lambda errors: warnings.extend(error.toString() for error in errors))
+        tile = self.find(window, 'summaryFigure0')
+        delete(next(child for child in tile.childItems() if child.inherits('QQuickColumn')))
+        self.assertFalse(warnings)
+        self.assertEqual(tile.implicitHeight(), 0)
+        self.assertGreater(self.find(window, 'summaryFigure1').implicitHeight(), 0)

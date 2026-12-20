@@ -12,10 +12,12 @@ Surface {
     property alias helpName: face.helpName
     property alias helpAnchor: face.helpAnchor
     property alias headRow: face.headRow
+    property alias titleItem: face.titleItem
     property alias bare: face.bare
     property alias titleHeight: face.titleHeight
     property alias titleX: face.titleX
     property alias headTop: face.headTop
+    property alias headInset: face.headInset
     property alias bodyTop: face.bodyTop
     property alias bodyMargin: face.bodyMargin
     property alias bodyWidth: face.bodyWidth

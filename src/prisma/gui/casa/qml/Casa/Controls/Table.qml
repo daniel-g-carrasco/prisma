@@ -101,6 +101,15 @@ Surface {
     property string frozenCell: ""
     property string frozenRows: ""
     TextActions { id: cellCommands; readOnly: true; wholeText: root.frozenCell }
+    // the right button or the menu key on a row (its ContextTap, its C.ContextMenu): the row's menu selects it, the
+    // values' one holds the cell under the point for Copy
+    function menuRequested(source, position) {
+        root.forceActiveFocus(Qt.PopupFocusReason)
+        if (root.rowMenu) { root.select(source); root.rowMenuRequested(source); return }
+        let column = 0
+        while (column + 1 < root.columns.length && root.columnLeft(column + 1) <= position.x) ++column
+        root.freezeCell(source, column)
+    }
     TextActions { id: rowCommands; target: root; popup: valueMenu; readOnly: true; wholeText: root.frozenRows
         canSelectAllOverride: root.selectionMode === "multiple" && root.count > (root.selection.length || (root.currentIndex >= 0 ? 1 : 0))
         selectAllHandler: () => root.selection = Array.from({length:root.count}, (_,i)=>root.sourceOf(i)) }
@@ -270,6 +279,7 @@ Surface {
         // a column's `icon` stands before its text (RowExtras): the text after it
         leftPadding: Theme.space.M + (column === root.signColumn && !headed ? Theme.icon.CONTROL + (text ? Theme.space.S : 0) : 0)
         rightPadding: Theme.space.M
+        font.features: spec.numeric ? ({"tnum": 1}) : ({})
         horizontalAlignment: spec.numeric ? Text.AlignRight : Text.AlignLeft
         wrapMode: spec.wrap ? Text.Wrap : Text.NoWrap
         elide: spec.wrap ? Text.ElideNone : Text.ElideRight
@@ -298,16 +308,16 @@ Surface {
             x: root.columnLeft(Math.min(1, root.columns.length - 1)) + Theme.space.M
             y: extra.row ? extra.row.lineHeight - Theme.space.XS : 0
             width: Math.max(0, Math.min(root.available, Theme.size.READING * 1.5) - x - Theme.space.M) }
-        // the row's commands at its right end, inside the bar's lane, on the row's own ground
-        Rectangle { visible: tools.item !== null; color: extra.row ? extra.row.color : "transparent"
-            x: tools.x - Theme.space.S; y: tools.y; width: tools.width + Theme.space.S; height: tools.height }
+        // Reserve the actual visible commands, including after scrolling horizontally.
+        // A transparent cover would leave text visible and clickable behind them.
+        readonly property real textEnd: tools.item && tools.width > 0 ? Math.max(0, tools.x - Theme.space.XS) : width
         Loader { id: tools
             readonly property var rowData: extra.rowData
             readonly property int rowIndex: extra.source
             active: root.rowTools !== null && !!extra.rowData && !!extra.row && (extra.row.hovered || root.isSelected(extra.source))
             sourceComponent: root.rowTools
             x: Math.min(extra.width, root.available + rows.contentX) - width - Theme.space.XS
-            y: extra.row ? Math.round((extra.row.lineHeight - height) / 2) : 0
+            y: extra.row ? (extra.row.lineHeight - height) / 2 : 0
         }
     }
 
@@ -342,13 +352,8 @@ Surface {
         boundsBehavior: Flickable.StopAtBounds
         delegate: Rectangle { id: row; required property int index; required property var model
             C.ContextMenu.menu: root.rowMenu || valueMenu
-            C.ContextMenu.onRequested: position => {
-                root.forceActiveFocus(Qt.PopupFocusReason)
-                if (root.rowMenu) { root.select(row.source); root.rowMenuRequested(row.source); return }
-                let column = 0
-                while (column + 1 < root.columns.length && root.columnLeft(column + 1) <= position.x) ++column
-                root.freezeCell(row.source, column)
-            }
+            C.ContextMenu.onRequested: position => root.menuRequested(row.source, position)
+            ContextTap { menu: root.rowMenu || valueMenu; onRequested: position => root.menuRequested(row.source, position) }
             readonly property int source: root.live ? index : root.order[index] === undefined ? -1 : root.order[index]
             readonly property var rowData: root.live ? model : source >= 0 ? root.rowsOf[source] : null
             readonly property real lineHeight: Math.max(root.rowHeight, cells.tallest + Theme.space.S)
@@ -371,6 +376,8 @@ Surface {
                 Repeater { model: root.columnsInView
                     Cell { required property int index
                         column: root.firstColumn + index
+                        width: Math.min(root.columnWidth(column), Math.max(0, (row.extras ? row.extras.textEnd : row.width) - x))
+                        clip: width < root.columnWidth(column)
                         objectName: root.cellName ? root.cellName + row.source + "-" + column : ""
                         height: parent ? parent.height : 0; verticalAlignment: Text.AlignVCenter     // no parent yet while it is made
                         text: root.cell(row.rowData, spec)
@@ -409,7 +416,7 @@ Surface {
             height: wideBar.visible ? wideBar.height : 0; y: rows.height - height; visible: wideBar.visible
             color: Theme.colors.field }
     }
-    EdgeFades { flickable: rows; spansSurface: false; barRoom: tableBar.room; ground: root.fill }
+    EdgeFades { flickable: rows; spansSurface: false; barRoom: root.framed ? tableBar.room : 0; ground: root.fill }
     Rectangle { id: footer; objectName: root.totalName; anchors.bottom: parent.bottom; width: parent.width; clip: true
         height: (root.total || root.summary) && rows.count ? root.rowHeight : 0; visible: height > 0; color: Theme.colors.field
         readonly property real contentX: rows.contentX

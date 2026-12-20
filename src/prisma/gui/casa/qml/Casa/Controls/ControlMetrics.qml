@@ -21,7 +21,8 @@ QtObject {
         const ink = Theme.textBlockInk(words.text, words.width, words.textStyle, words.condensed)
         return words.baselineOffset + (ink.top + ink.bottom) / 2
     }
-    readonly property real viewButton: 27
+    readonly property real viewButton: Theme.size.CONTROL
+    readonly property real viewPlainWidth: viewButton    // SceneToolbar uses the same square as ToolButton.
     readonly property real viewArrow: Theme.space.XL
     // A row command and its split variant share the same leading square.
     // In a table the compact tools leave air above and below their hit target.
@@ -34,8 +35,10 @@ QtObject {
         return Math.max(0, Math.min(rowButtonSide, available - viewArrow))
     }
     function rowButtonTop(rowHeight) { return (rowHeight - rowButtonHeight(rowHeight)) / 2 }
-    readonly property real viewPlainWidth: 19 + 2 * Theme.space.S
     readonly property real fieldInset: Theme.space.M + 2
+    // A common value column, independent of the caption and of the length of the value.
+    function labelColumn(width) { return Math.round(Math.min(width, Theme.size.READING) * 0.39) }
+    function numericKind(kind) { return ["number", "money", "percent"].includes(kind) }
     readonly property int arrowDepth: 4
     // Software clips in whole logical pixels, even at 2x. Snap shared edges, never
     // the two neighbours' heights independently, so the stem cannot skip a scanline.
@@ -47,7 +50,7 @@ QtObject {
     // Meet the centre of the round join of control:chevron-down (controls.py).
     function branchTop(box) { return (box.height - chevronBox) / 2 + chevronBox * 12.5 / 20 }
     readonly property color treeInk: Theme.colors.muted
-    readonly property real clipboardSize: 14
+    readonly property real clipboardSize: Theme.icon.CONTROL
     readonly property var previewForm: ({formWidth: 350, previewWidth: 390, stackedBelow: 600, previewHeight: 340})
     readonly property real previewDialogWidth: previewForm.formWidth + previewForm.previewWidth + Theme.space.S + 2 * dialogPad
     readonly property real dialogPad: Theme.space.XL
@@ -93,7 +96,16 @@ QtObject {
     readonly property real titleLine: inset
     readonly property real titleGap: inset
     readonly property real headPad: inset
-    readonly property real cardMargin: inset
+    readonly property real cardMargin: Theme.space.L + Theme.line.HAIR
+    // The title bars of the cards (Daniel 18/12/2026: «direi 8», «8 geometrico», then «le barre del titolo, qualsiasi
+    // elemento contengano, che sia testo, dei tasti, linguette, ecc, devono avere le stesse dimensioni, e da tutti gli
+    // elementi ci devono essere gli stessi spazi»): every bar headBar high, a control's height with headInset above
+    // and under it; every thing in it a control high, the first and the last headInset from the sides, headGap between
+    // two (CardLayout). The rows under a bar stand headInset under it; the foot's row the same over its line.
+    // The measure of the tests reads them from the card (tests/casa/_geometry.py, head_margins).
+    readonly property real headInset: Theme.space.M
+    readonly property real headGap: Theme.space.M
+    readonly property real headBar: Theme.size.CONTROL + 2 * headInset
     // every bar's thumb (ScrollBar): at rest and under the pointer. GNOME (libadwaita 1.8) has 3 and 8 px: 4 keeps
     // the thumb on whole pixels, the same air at its two sides, in the 10 px lane and in a card's margin (R704)
     readonly property real marginThumb: Theme.space.XS
@@ -157,6 +169,13 @@ QtObject {
     readonly property real tipAbove: 4
     readonly property real tipEdge: Theme.space.S
     readonly property real tipGap: Theme.space.XS
+    // The scene position of a view's scrolled content, without its vertical scroll: a row's own place in the content
+    // added to it gives the row's place in the scene, whose fractions TreeBranch snaps (one walk per view)
+    function scrollBase(content) {
+        let left = content ? content.x : 0, top = 0
+        for (let item = content ? content.parent : null; item; item = item.parent) { left += item.x; top += item.y }
+        return Qt.point(left, top)
+    }
     function pixelSnap(scene, local, dpr) {
         return (Math.round((scene + local) * dpr) - scene * dpr) / dpr
     }

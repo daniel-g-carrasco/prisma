@@ -8,6 +8,7 @@ TextKeys 1.0 TextKeys.qml
 ReadableText 1.0 ReadableText.qml
 TextMenu 1.0 TextMenu.qml
 TextActions 1.0 TextActions.qml
+ContextTap 1.0 ContextTap.qml
 Label 1.0 Label.qml
 Icon 1.0 Icon.qml
 Arrow 1.0 Arrow.qml
@@ -24,6 +25,9 @@ Menu 1.0 Menu.qml
 SplitButton 1.0 SplitButton.qml
 SplitGround 1.0 SplitGround.qml
 TextField 1.0 TextField.qml
+internal TextSuggestions TextSuggestions.qml
+InlineField 1.0 InlineField.qml
+DatePicker 1.0 DatePicker.qml
 NumberField 1.0 NumberField.qml
 CheckBox 1.0 CheckBox.qml
 Card 1.0 Card.qml
@@ -40,6 +44,7 @@ ProgressBar 1.0 ProgressBar.qml
 BusyRing 1.0 BusyRing.qml
 SplitHandle 1.0 SplitHandle.qml
 SplitCards 1.0 SplitCards.qml
+ViewTools 1.0 ViewTools.qml
 List 1.0 List.qml
 Tree 1.0 Tree.qml
 TreeSelection 1.0 TreeSelection.js
@@ -56,6 +61,7 @@ EdgeFades 1.0 EdgeFades.qml
 KeyedRows 1.0 KeyedRows.qml
 ScrollPage 1.0 ScrollPage.qml
 PanelPage 1.0 PanelPage.qml
+AccordionPage 1.0 AccordionPage.qml
 WholeLoader 1.0 WholeLoader.qml
 InfoGroup 1.0 InfoGroup.qml
 HelpMark 1.0 HelpMark.qml

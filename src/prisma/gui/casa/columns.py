@@ -193,9 +193,10 @@ class TableProjection(QAbstractProxyModel):
         self._connections = []
         self._columns_connection = None
         self._sorting_indices = []
-        self._source = None
+        self._source = self._cell_data = None
         self._rows = 0
         self._viewport_updates = False
+        self._keep_slots = self._resize_tail = False
         self._visible_first = 0
         self._visible_last = -1
 
@@ -204,6 +205,8 @@ class TableProjection(QAbstractProxyModel):
     # walk every row in a large source reset.
     viewportUpdatesOnly = Property(bool, lambda self: self._viewport_updates,
                                    lambda self, value: setattr(self, '_viewport_updates', value))
+    keepVisibleSlots = Property(bool, lambda self: self._keep_slots,
+                                lambda self, value: setattr(self, '_keep_slots', value))
     firstVisibleRow = Property(int, lambda self: self._visible_first,
                                lambda self, value: setattr(self, '_visible_first', value))
     lastVisibleRow = Property(int, lambda self: self._visible_last,
@@ -234,6 +237,9 @@ class TableProjection(QAbstractProxyModel):
         self._connections.clear()
         super().setSourceModel(model)
         self._source = model
+        # Flat hosts can share data()'s role reader with the projection. Building
+        # a source QModelIndex per role calls back into Python for both dimensions.
+        self._cell_data = getattr(model, 'cell_data', None)
         self._rows = model.rowCount() if model is not None else 0
         if model is not None:
             links = [
@@ -286,23 +292,44 @@ class TableProjection(QAbstractProxyModel):
         if first <= last and self._mapping:
             self.dataChanged.emit(self.index(first, 0), self.index(last, len(self._mapping)-1), [0, 256])
 
+    def _slot_change(self, first):
+        # Even a short fold moves every following delegate. For immediate changes
+        # inside the viewport, resize the tail and refresh the cells in place.
+        # Changes above it still move rows to preserve the scroll anchor.
+        self._resize_tail = (self._keep_slots and self._viewport_updates
+                             and self._visible_first <= first <= self._visible_last)
+        return self._resize_tail
+
+    def _refresh_slots(self, first):
+        if self._resize_tail:
+            self._resize_tail = False
+            if first < self._rows and self._mapping:
+                for top, bottom in self._loaded_ranges(first, self._rows - 1):
+                    self.dataChanged.emit(self.index(top, 0), self.index(bottom, len(self._mapping)-1), [0, 256])
+
     @Slot(QModelIndex, int, int)
     def _begin_insert(self, parent, first, last):
+        if self._slot_change(first):
+            first, last = self._rows, self._rows + last - first
         self.beginInsertRows(QModelIndex(), first, last)
 
     @Slot(QModelIndex, int, int)
     def _end_insert(self, parent, first, last):
         self._rows += last-first+1
         self.endInsertRows()
+        self._refresh_slots(first)
 
     @Slot(QModelIndex, int, int)
     def _begin_remove(self, parent, first, last):
+        if self._slot_change(first):
+            first, last = self._rows - (last - first + 1), self._rows - 1
         self.beginRemoveRows(QModelIndex(), first, last)
 
     @Slot(QModelIndex, int, int)
     def _end_remove(self, parent, first, last):
         self._rows -= last-first+1
         self.endRemoveRows()
+        self._refresh_slots(first)
 
     @Slot(QModelIndex, int, int, QModelIndex, int)
     def _begin_move(self, source, first, last, destination, before):
@@ -370,6 +397,8 @@ class TableProjection(QAbstractProxyModel):
         return self.sourceModel().roleNames() if self.sourceModel() else {0: b'display', 256: b'decor'}
 
     def data(self, index, role=0):
+        if self._cell_data is not None and index.isValid():
+            return self._cell_data(index.row(), self._mapping[index.column()], role)
         source = self.mapToSource(index)
         return self._source.data(source, role) if source.isValid() else None
 

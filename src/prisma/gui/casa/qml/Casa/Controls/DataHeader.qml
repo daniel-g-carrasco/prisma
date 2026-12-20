@@ -132,6 +132,7 @@ Rectangle {
                     anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; preventStealing: true
                     property real startX: 0
                     onPressed: mouse => { startX = mouse.x; header.cancelled = false }
+                    onPressedChanged: dragGrip.track(this, pressed, Qt.SizeAllCursor)
                     onPositionChanged: mouse => {
                         if (!pressed || header.cancelled || !(pressedButtons & Qt.LeftButton)) return
                         const p = mapToItem(header, mouse.x, mouse.y)
@@ -172,6 +173,7 @@ Rectangle {
                     function apply() { if (columnKey && moved) header.table.columns.resize(columnKey, wanted) }
                     onPressed: mouse => { columnKey = heading.modelData.key; moved = false; header.table.resizingColumn = true
                         grip = mapToItem(headings, mouse.x, 0).x - (heading.x + heading.width) }
+                    onPressedChanged: dragGrip.track(this, pressed)
                     onPositionChanged: mouse => {
                         if (!pressed) return
                         wanted = mapToItem(headings, mouse.x, 0).x - grip - heading.x

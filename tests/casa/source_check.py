@@ -18,7 +18,7 @@ BINARY_ASSETS = {'.qsb', '.ttf', '.mo'}
 # missing here left two tests of an adopting app unable to start).
 ADOPTED_FOLDERS = ('po/casa', 'src/{package}/gui/casa', 'tests/casa')
 COPIED_TOOLS = ('tools/check_telaio.py', 'tools/refresh_telaio.py')
-ADOPTED_FILES = ('tools/check_surfaces.py', 'tools/bench_table.py', 'tools/collaudo_scheda.py',
+ADOPTED_FILES = ('tools/check_surfaces.py', 'tools/bench_table.py', 'tools/bench_branches.py', 'tools/collaudo_scheda.py',
                  'tools/alignment.py', *COPIED_TOOLS, 'kit-sources.json', 'kit-deviazioni.md')
 
 

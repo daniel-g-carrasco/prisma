@@ -7,12 +7,29 @@ T.Control {
     property int _selection: 0
     property int currentIndex: _selection
     property bool dimDisabled: true
+    property bool wrapLabels: false
+    readonly property bool wrapping: wrapLabels && availableWidth < naturalWidth
     property real segmentExtra: 2
     signal activated(int index)
     readonly property var segmentWidths: model.map(entry => Math.round(Theme.measureText(typeof entry === "string" ? entry : entry.text, "control", false).width) + 2 * Theme.space.L + segmentExtra)
+    // Keep whole words where they fit. Share only the remaining space between captions.
+    readonly property var wordWidths: !wrapping ? [] : model.map(entry => {
+        const words = (typeof entry === "string" ? entry : entry.text).split(/\s+/)
+        return Math.ceil(Math.max(...words.map(word => Theme.measureText(word, "control").width))) + 2 * Theme.space.S
+    })
+    readonly property real wordWidth: wordWidths.reduce((sum, width) => sum + width, 0)
     readonly property real naturalWidth: segmentWidths.reduce((sum, width) => sum + width, 0)
     implicitWidth: naturalWidth + 2 * padding
-    implicitHeight: Theme.size.CHIP + 2 * padding
+    implicitHeight: {
+        let line = Theme.size.CHIP
+        if (wrapping) {
+            for (let i = 0; i < choices.count; ++i) {
+                const button = choices.itemAt(i)
+                if (button) line = Math.max(line, button.implicitContentHeight + 2 * button.padding)
+            }
+        }
+        return line + 2 * padding
+    }
     padding: Theme.space.XXS
     focusPolicy: Qt.StrongFocus
     function choose(index) {
@@ -20,6 +37,9 @@ T.Control {
     }
     function segmentWidth(index) {
         if (!choices.count || !naturalWidth || index < 0 || index >= choices.count) return 0
+        if (wrapping && wordWidth <= availableWidth && wordWidth < naturalWidth)
+            return wordWidths[index] + (segmentWidths[index] - wordWidths[index])
+                * (availableWidth - wordWidth) / (naturalWidth - wordWidth)
         return availableWidth >= naturalWidth ? segmentWidths[index] + (availableWidth-naturalWidth)/choices.count
                                              : segmentWidths[index] * availableWidth / naturalWidth
     }
@@ -54,7 +74,8 @@ T.Control {
                         color: index !== root.currentIndex && parent.enabled ? (parent.down ? Theme.colors.press : parent.hovered ? Theme.colors.hover : "transparent") : "transparent" }
                     contentItem: Label { id: segmentText; text: parent.text; textStyle: "control"; horizontalAlignment: Text.AlignHCenter
                         enabled: root.enabled; color: !enabled && root.dimDisabled ? Theme.disabledText : index === root.currentIndex || parent.hovered ? Theme.colors.text : Theme.colors.text2
-                        elide: Text.ElideRight }
+                        wrapMode: root.wrapping ? Text.Wrap : Text.NoWrap
+                        elide: root.wrapping ? Text.ElideNone : Text.ElideRight }
                     onClicked: { root.forceActiveFocus(Qt.MouseFocusReason); root.choose(index) }
                 }
             }

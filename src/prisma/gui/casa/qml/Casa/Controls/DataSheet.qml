@@ -13,8 +13,8 @@ import Casa.Theme
 //    from both. The group's title starts on the same line as the names (TITLE_X), Theme.space.M over its tile.
 //  - The columns are balanced: the groups keep their order and the second column starts where the two come nearest
 //    in height, so that two tiles of different heights side by side leave no hole at the foot of one.
-//  - A row: the name at the left, the value at the right end of the same line; a value that does not fit beside its
-//    name, and every "long" one, goes under the name, from the left, wrapping.
+//  - A row: names and values in fixed columns, numbers flush right. Only very narrow rows stack the
+//    value below the name. Long values wrap in their column.
 //  - Every value can be selected and copied (ReadableText, Tab reaches it); the reader hears «name: value».
 //  - `compact`: the form of a low tile or a narrow panel (docs/27, rule 11): one column, no group titles, no page
 //    margins; `rows` alone ([{label, value, kind}]) is the same as one group without a title.
@@ -132,13 +132,13 @@ ScrollPage {
         }
     }
 
-    // A row: the name at the left, the value at the right end of the line, or under the name from the left
+    // The value column is shared with forms.
     component DataRow: Item {
         id: entry
         property var row: ({})
         property Item sheet
-        readonly property real nameNatural: Math.ceil(Theme.measureText(row.label || "", "description").width) + Theme.space.XXS
-        readonly property bool stacked: row.kind === "long" || nameNatural + sheet.gap + shown.naturalWidth > width
+        readonly property real labelWidth: ControlMetrics.labelColumn(width)
+        readonly property bool stacked: width - labelWidth - sheet.gap < 3 * Theme.size.CONTROL
         objectName: "dataRow"
         implicitHeight: stacked ? name.height + Theme.space.XXS + shown.height : Math.max(name.height, shown.height)
         height: implicitHeight
@@ -149,7 +149,7 @@ ScrollPage {
             objectName: "dataName"
             text: entry.row.label || ""
             textStyle: "description"; color: Theme.colors.text2
-            width: entry.stacked ? entry.width : Math.min(entry.nameNatural, Math.max(0, entry.width - entry.sheet.gap - shown.naturalWidth))
+            width: entry.stacked ? entry.width : entry.labelWidth
             wrapMode: Text.Wrap
             // the value says the name too («name: value»): the reader does not hear it twice
             Accessible.ignored: true
@@ -161,12 +161,13 @@ ScrollPage {
             readonly property string kind: entry.row.kind || "text"
             readonly property bool empty: given === undefined || given === null || given === ""
             readonly property bool flag: kind === "bool" && !empty
-            readonly property bool figures: ["number", "percent", "money", "date"].indexOf(kind) >= 0
+            readonly property bool numeric: !empty && ControlMetrics.numericKind(kind)
+            readonly property bool figures: numeric || kind === "date"
             readonly property string text: empty ? entry.sheet.emptyText : flag ? (given ? entry.sheet.yesText : entry.sheet.noText) : String(given)
             readonly property bool quiet: empty || (flag && !given)
             readonly property real markRoom: flag ? Theme.icon.CONTROL + Theme.space.XS : 0
             readonly property real naturalWidth: markRoom + Math.ceil(Theme.measureText(text, "body").width) + Theme.space.XXS
-            readonly property real start: entry.stacked || entry.sheet.embedded ? 0 : Math.max(0, width - naturalWidth)
+            readonly property real start: numeric ? Math.max(0, width - naturalWidth) : 0
             objectName: "dataValue"
             x: entry.stacked ? 0 : name.width + entry.sheet.gap
             y: entry.stacked ? name.height + Theme.space.XXS : 0
@@ -181,10 +182,13 @@ ScrollPage {
                 width: Theme.icon.CONTROL; height: width; dimDisabled: false
                 color: shown.quiet ? Theme.colors.muted : Theme.colors.icon_ink     // the soft stroke, docs/30-icone.md
             }
+            HoverHandler { id: valueHover }
+            ToolTip { visible: valueHover.hovered && !!entry.row.tip; text: entry.row.tip || "" }
             ReadableText {
                 id: words
                 objectName: "dataWords"
-                x: shown.start + shown.markRoom
+                x: shown.markRoom
+                horizontalAlignment: shown.numeric ? TextEdit.AlignRight : TextEdit.AlignLeft
                 width: Math.max(0, shown.width - x)
                 text: shown.text
                 color: shown.quiet ? Theme.colors.muted : Theme.colors.text

@@ -92,9 +92,9 @@ T.Button {
         implicitWidth: children[0].implicitWidth
         implicitHeight: children[0].implicitHeight
         baselineOffset: children[0].y + children[0].children[1].y + children[0].children[1].baselineOffset
-        Row { anchors.centerIn: parent; spacing: Theme.space.S
+        Row { x: (parent.width - width) / 2; y: (parent.height - height) / 2; spacing: Theme.space.S
             // the icon in the kit's soft stroke (Icon's own colour, docs/30-icone.md), greyed while its job runs (R731)
-            Icon { visible: root.iconName !== ""; name: root.iconName; anchors.verticalCenter: parent.verticalCenter
+            Icon { visible: root.iconName !== ""; name: root.iconName; centerInk: true; anchors.verticalCenter: parent.verticalCenter
                 color: root.enabled && !root.busy ? Theme.colors.icon_ink : Theme.disabledText }
             Label { text: root.text; visible: text !== ""; font: root.font; enabled: root.enabled; anchors.verticalCenter: parent.verticalCenter }
             Arrow { visible: root.menuArrow; anchors.verticalCenter: parent.verticalCenter; active: root.hovered || root.menuShown }

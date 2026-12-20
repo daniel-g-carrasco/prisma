@@ -5,21 +5,29 @@
   <project_license>GPL-3.0-or-later</project_license>
 
   <name>Prisma</name>
-  <summary>Development shell for the Prisma IFC viewer</summary>
-  <summary xml:lang="it">Base di sviluppo del visualizzatore IFC Prisma</summary>
+  <summary>Explore and compare IFC building models</summary>
+  <summary xml:lang="it">Esplora e confronta modelli edilizi IFC</summary>
 
   <developer id="io.github.daniel_g_carrasco">
     <name>Daniel Grasso</name>
   </developer>
 
   <description>
-    <p>Prisma is being developed as an IFC model viewer for Windows and Linux. The source preview opens a window in English or Italian. Opening and displaying models is planned.</p>
-    <p xml:lang="it">Prisma è in sviluppo come visualizzatore di modelli IFC per Windows e Linux. L'anteprima da sorgente apre una finestra in inglese o italiano. L'apertura e la visualizzazione dei modelli sono previste.</p>
+    <p>Open IFC models together, inspect properties and cut sections through the scene. Save views and exchange BCF issues with your team.</p>
+    <p xml:lang="it">Apri più modelli IFC, esamina le proprietà e crea sezioni. Salva viste e scambia segnalazioni BCF con i colleghi.</p>
   </description>
 
   <launchable type="desktop-id">io.github.daniel_g_carrasco.prisma.desktop</launchable>
   <url type="homepage">https://github.com/daniel-g-carrasco/prisma</url>
   <url type="bugtracker">https://github.com/daniel-g-carrasco/prisma/issues</url>
   <url type="vcs-browser">https://github.com/daniel-g-carrasco/prisma</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-20">
+      <description>
+        <p>First stable release with multi-model IFC viewing, measurement, section tools, revision comparison and BCF issues.</p>
+        <p xml:lang="it">Prima versione stabile con visualizzazione di più modelli IFC, misure, sezioni, confronto tra revisioni e segnalazioni BCF.</p>
+      </description>
+    </release>
+  </releases>
   <content_rating type="oars-1.1"/>
 </component>

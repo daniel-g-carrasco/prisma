@@ -50,13 +50,25 @@ Surface {
     property string accessibilityName: Theme.tr("Data table")
     onFilterActiveChanged: if (state) state.set_filter_active(filterActive)
     property var totals: ({})
-    property font font: Qt.font({family: Theme.fontFamily, pixelSize: Theme.type.BODY})
+    property font font: Qt.font({family: Theme.fontFamily, pixelSize: Theme.type.BODY, features: {"tnum": 1}})
     readonly property real fontLineHeight: fontMetrics.height
     property real rowHeight: Math.max(28, Math.ceil(fontLineHeight)+8)
     property real headerHeight: Math.max(32, rowHeight)
     // the bar's lane and the air before it (the edges' rule, ControlMetrics): the last column never touches the bar
     property real scrollbarWidth: ControlMetrics.scrollLane + ControlMetrics.scrollBreath
     property real footerHeight: Object.keys(totals).length ? rowHeight : 0
+    // In a section of a panel's page (M.AccordionPage; Quotario's price entry, Daniel 18/12/2026) the table is as tall
+    // as its rows and the page scrolls, never the table (R601): its height is its implicitHeight, its rows do not flick
+    property bool fitRows: false
+    // taken a turn after the rows are laid (a binding on the view's contentHeight loops: a taller view lays more rows)
+    property real fitHeight: 0
+    implicitHeight: fitRows ? fitHeight : 0
+    Later { id: fitLater
+        onTriggered: root.fitHeight = root.headerHeight + rows.contentHeight + root.footerHeight
+                                      + (horizontalBar.visible ? horizontalBar.height : 0) }
+    onHeaderHeightChanged: if (fitRows) fitLater.ask()
+    onFooterHeightChanged: if (fitRows) fitLater.ask()
+    onFitRowsChanged: if (fitRows) fitLater.ask()
     property bool selectionActive: root.Window.window ? root.Window.window.active : activeFocus
     onActiveFocusChanged: if (activeFocus && rows) rows.forceActiveFocus()
     readonly property color accent: Theme.colors.accent
@@ -89,7 +101,7 @@ Surface {
         // two JSON comparisons at every step) wait for the release
         if (!ControlMetrics.resizing) refreshMeta()
         if (!extension || !rows || !textTools) return
-        if (resizingColumn || ControlMetrics.resizing) rows.forceLayout(); else invalidateHeights()
+        if (resizingColumn || ControlMetrics.resizing) rows.forceLayout(); else invalidateHeights(true)
     }
     readonly property var view: rows
     readonly property var header: heading
@@ -147,8 +159,8 @@ Surface {
     signal copyRequested(var keys, var columnKeys, string mode)
     // An optional spreadsheet host resolves row identity and owns its clipboard changes.
     property var clipboardActions: null
-    readonly property string clipboardMode: clipboardActions && chosenKeys.length <= 1
-        && currentColumnIndex >= 0 && columnItems[currentColumnIndex]?.key !== clipboardActions.rowColumn ? "cell" : "rows"
+    // The table owns rows. Text selection belongs to CellText or the explicit Copy cell command.
+    readonly property string clipboardMode: "rows"
     function cellClipboard(action) {
         if (!clipboardActions || !state || action !== "paste" && !state.selectable(state.currentKey)) return false
         const column = columnItems[currentColumnIndex]?.key || ""
@@ -172,10 +184,42 @@ Surface {
     // nearest row above it less deep, "" at the top level). The host decides, and may ask first. The look of the
     // columns moved by their titles (DataHeader).
     // Optional host contracts for compact actions and the editable insertion row.
-    // cellAction(key, column, selected) returns {icon or glyph, text, enabled?, choices?}.
+    // cellAction(key, column, selected) returns {icon or glyph, text, enabled?, choices?}, or a check (DataCell).
     // A choices array uses SplitButton's {text, enabled?} entries. -1 is the main command.
+    // A mixed-value column can align individual numbers without moving adjacent text.
+    property var cellNumeric: null
     property var cellAction: null
     signal cellActionRequested(string key, string column, int choice)
+    // The column whose cellAction is a check ({check: 0, 1 or 2}): Space turns the current row's, as a click does.
+    property string checkColumn: ""
+    // A table of things to open (a library, a list of files): the double click opens the row (activateRequested, as
+    // Return does) instead of the cell's text.
+    property bool activateOnDoubleClick: false
+    // A check of a row (cellAction returns {check: 0 off, 1 on, 2 partly, text, name?, enabled?}), shown in the cell's
+    // slot for its actions: the host keeps the state and turns it on cellActionRequested, here and with Space on the
+    // current row (checkColumn). The click makes the row the current one, as a click on its text would. One component
+    // for the table, made only in the cells that ask for it (one in each cell slowed the software surface's drawing).
+    readonly property Component rowCheck: Component {
+        CheckBox {
+            readonly property Item cell: parent ? parent.parent : null
+            objectName: cell?.action?.name || "rowCheck"
+            activeFocusOnTab: false
+            focusPolicy: Qt.NoFocus
+            enabled: cell?.action?.enabled !== false
+            checkState: cell?.action?.check === 2 ? Qt.PartiallyChecked : cell?.action?.check ? Qt.Checked : Qt.Unchecked
+            // the host's answer sets the state, the click alone does not
+            nextCheckState: () => checkState
+            Accessible.name: cell?.action?.text || ""
+            onClicked: {
+                const key = root.model.rowKey(cell.row)
+                if (root.state && (root.state.currentKey !== key || root.state.selectedKeys.length !== 1))
+                    root.state.choose(key, 0)
+                if (root.state && root.state.currentColumn !== cell.metadata.key) root.state.set_column(cell.metadata.key)
+                if (!rows.activeFocus) rows.forceActiveFocus()
+                cell.triggerAction(-1)
+            }
+        }
+    }
     property var isNewRow: null
     // On the first character the host can insert a normal row and return its stable key.
     property var materializeNewRow: null
@@ -236,10 +280,11 @@ Surface {
     readonly property real treeLine: ControlMetrics.branchLine
     readonly property color treeInk: ControlMetrics.treeInk
     readonly property color treeRail: Theme.mix(fill, foreground, 0.12)
-    // a row's decor (band, depth, kind, open) from its first cell, as the view has it (never a read of the model:
-    // test_reset_loads_the_view_once); -1 past the rows, null when the view has not made that row (past its edge)
+    // Read the next cell when loaded. Only the bottom edge needs a look ahead:
+    // a recycled delegate must already know how its stem ends when it enters.
     function rowDecorOf(row) {
         if (row < 0 || row >= rows.rows) return -1
+        if (restoreRow < 0 && rows.bottomRow >= 0 && row === rows.bottomRow + 1) return projection?.rowDecor(row) ?? null
         const cell = rows.itemAtCell(Qt.point(0, row))
         // A pooled or not-yet-loaded neighbour must not change the shape of the last twig.
         return cell && !cell.pooled && cell.row === row ? cell.decor : null
@@ -247,13 +292,49 @@ Surface {
     // bumped when rows come or go and when the view lays them out, so that a leaf that becomes or stops being the last
     // asks again
     property int treeRevision: 0
-    // Rows that come and go move (Daniel 10/12/2026, proposals 3, 5, 6 and 9 of 09/12/2026): rows that come (an entry
-    // opened, a row added, rows pasted) grow from nought, those below coming down with them; rows that go (an entry
-    // closed, a row removed) close and fade where they were, those below coming up. Theme.motion.FAST with EASE. The
+    readonly property alias branchMotion: branchClock
+    // where the rows' content stands in the scene, asked once for all the contours of the view (TreeBranch.scrollBase)
+    readonly property point branchBase: ControlMetrics.scrollBase(rows.contentItem)
+    TreeBranch.Motion { id: branchClock; onPhaseChanged: root.redraw() }
+    property int collapsingRow: -1
+    // The person's commands are the only changes of the rows that move (rowMotion): the arrow and the keys (toggleAt),
+    // and the host's answer to a command that adds or takes rows, run through commanded() (Daniel 19/12/2026: the «+»
+    // of the insertion row and «Remove rows», proposals 5 and 6 of 10/12/2026), as
+    // `onCellActionRequested: (key, column, choice) => commanded(() => rows.add(key))`; its result is returned. The
+    // menu's commands named in movingCommands (their ids) run the same way. Everything else the host changes (an
+    // edit, a paste, undo, redo, Duplicate) is there at once. `commanding` is true while the host answers.
+    property bool commanding: false
+    property var movingCommands: []
+    function commanded(action) {
+        const was = commanding
+        commanding = true
+        try { return action() } finally { commanding = was }
+    }
+    // without wasOpen, the row's own state: a host's double click opens as the arrow does
+    function toggleAt(key, row, wasOpen = (projection.rowDecor(row) & 1024) !== 0) {
+        const before = projection.countRows()
+        collapsingRow = wasOpen ? row : -1
+        try { commanded(() => toggleRequested(key)) } finally { collapsingRow = -1 }
+        const change = Math.abs(projection.countRows() - before)
+        if (!turnMotionOn || !change) { branchClock.finish(); return }
+        branchClock.start(row, key, !wasOpen, Math.min(change, Math.max(1, rows.bottomRow - row)), !rowMotionOn)
+    }
+    // The arrow turns, then the branch comes out of its tip as an entry opens; closing, the other way round (Daniel
+    // 14 and 16/12/2026, «il tutto fast»: TreeBranch.Motion, within Theme.motion.FAST). Also in a table whose rows are
+    // immediate (`rowMotion: false`): the rows are all there at the first frame, only the drawing moves. Immediate
+    // with less motion; `turnMotion: false` leaves it out.
+    property bool turnMotion: true
+    readonly property bool turnMotionOn: turnMotion && !reducedMotion
+    onTurnMotionOnChanged: if (!turnMotionOn) branchClock.finish()
+    // Rows that open and close move (Daniel 10/12/2026, proposals 3, 5 and 6 of 09/12/2026): the rows of an entry
+    // opened or added by a command grow from nought, those below coming down with them; those of an entry closed or
+    // taken by a command close and fade where they were, those below coming up. Theme.motion.FAST with EASE. The
     // model has changed already: the first frame shows the result on its way, and a press, a key or a scroll end the
     // motion at once (finishMotion). Immediate with less motion, out of view, for more rows than the view shows, and
-    // when a frame of the heights costs more than 16 ms (RowExtension). Only rows inserted or removed move: a reset
-    // (a file opened, a filter, a sort) never does. `rowMotion: false` leaves it out.
+    // when a frame of the heights costs more than 16 ms (RowExtension). Only the person's commands move (toggleAt,
+    // commanded(), `commanding`): rows the host inserts or removes by itself (an edit, a paste, undo, redo, Daniel
+    // 18/12/2026) and a reset (a file opened, a filter, a sort) are there at once, with their cells. `rowMotion:
+    // false` leaves it out.
     property bool rowMotion: true
     readonly property bool rowMotionOn: rowMotion && !reducedMotion
     property int growFirst: -1
@@ -273,7 +354,7 @@ Surface {
     property var closingRows: []
     function motionFits(first, last) {
         // never under a cell's text being written: the row made by its first character is there at once
-        return rowMotionOn && root.visible && sourceSettled && restoreRow < 0 && !resizingColumn && !ControlMetrics.resizing
+        return rowMotionOn && commanding && root.visible && sourceSettled && restoreRow < 0 && !resizingColumn && !ControlMetrics.resizing
             && !editor.visible
             && rows.rows > 0 && first >= rows.topRow && first <= rows.bottomRow + 1
             && last - first < Math.max(1, rows.bottomRow - rows.topRow + 1)
@@ -297,6 +378,9 @@ Surface {
     }
     // the rows going, as they are drawn, into closingRows: their ground and their texts close and fade over the gap
     function closeRows(first, last) {
+        // On an explicit collapse only the visible leaves retract. Bulk
+        // changes still bypass motion and never allocate off-screen ghosts.
+        if (collapsingRow >= 0 && first === collapsingRow + 1) last = Math.min(last, rows.bottomRow)
         if (!motionFits(first, last) || first > rows.bottomRow) return
         const left = Math.max(0, rows.leftColumn), ghost = []
         let top = -1, height = 0
@@ -495,7 +579,7 @@ Surface {
     function redraw() { revision.changed() }
     onHighlightChanged: redraw()
     onTotalsChanged: redraw()
-    onReducedMotionChanged: if (reducedMotion) finishMotion()
+    onRowMotionOnChanged: if (!rowMotionOn) finishMotion()
     surfaceKind: "view"
     surfaceId: "data-table"
     activeFocusOnTab: true
@@ -508,6 +592,7 @@ Surface {
     TableProjection {
         id: projection; sourceModel: root.model; columns: root.columns
         viewportUpdatesOnly: true
+        keepVisibleSlots: !root.rowMotion && !root.wholeText
         firstVisibleRow: Math.max(0, rows.topRow-1)
         lastVisibleRow: rows.bottomRow+1
     }
@@ -539,7 +624,8 @@ Surface {
     // as a column dragged: resizingColumn); the heights and the wrapped texts once at the release
     onWidthChanged: { closeText(); if (!ControlMetrics.resizing) { extension.invalidate(); naturalHeights = ({}) } updateColumns() }
     Connections { target: ControlMetrics; function onResizingChanged() { if (!ControlMetrics.resizing) { root.refreshMeta(); root.invalidateHeights() } } }
-    onHeightChanged: rows.forceLayout()
+    // as tall as its rows (fitRows) the height follows the rows' layout: the view loads what comes into it by itself
+    onHeightChanged: if (!fitRows) rows.forceLayout()
     onRowHeightChanged: if (rows) rows.forceLayout()
     onColumnsChanged: { numericMinimums = ({}); updateColumns(); numericLater.ask() }
     onModelChanged: {
@@ -554,8 +640,27 @@ Surface {
     }
     onStateChanged: if (state) { state.bind_model(model); state.set_single_selection(singleSelection); state.set_filter_active(filterActive) }
     onFontChanged: { invalidateHeights(); numericLater.ask() }
-    function invalidateHeights() { rows.clearRowHeights(); closeText(); textTools.invalidate(); naturalHeights = ({}); extension.invalidate(); rows.forceLayout() }
+    function invalidateHeights(columnsChanged = false) {
+        rows.clearRowHeights()
+        // Scrolling can expose a longer number. Updating the natural
+        // widths must not dismiss a draft on the same row and column.
+        if (!columnsChanged || !editor.editing || columnItems[editColumn]?.key !== insertionColumn) closeText()
+        textTools.invalidate()
+        naturalHeights = ({})
+        extension.invalidate()
+        rows.forceLayout()
+        if (editor.visible && editor.editing) followEditor()
+    }
     function invalidateRows(first, last, removing) {
+        // Rows still growing told again (a host that tells all its rows again after adding some, as Quotario's book)
+        // go on growing to their heights, or take them at once if their text now asks for others: dropped from the
+        // motion they would stay at nought, and the view would leave them without a cell.
+        let growing = growFirst >= 0 && first <= growLast && last >= growFirst
+        for (let row = Math.max(first, growFirst); growing && row <= Math.min(last, growLast); row++) {
+            const key = model.rowKey(row)
+            delete naturalHeights[key]
+            if (measureRow(row) !== growTargets[key]) { extension.finish(); growing = false }
+        }
         // A renumbering can affect thousands of rows with just a few known heights.
         // During an extension also visit pending rows, whose heights are not cached yet.
         const natural = Object.keys(naturalHeights), grown = Object.keys(rowHeights)
@@ -566,7 +671,7 @@ Surface {
         for (let i = 0; i < count; ++i) {
             const key = sparse ? cached[i] : model.rowKey(first + i)
             const row = sparse ? model.rowForKey(key) : first + i
-            if (row < first || row > last) continue
+            if (row < first || row > last || growing && row >= growFirst && row <= growLast) continue
             const oldHeight = rowHeights[key] ?? naturalHeights[key]
             if (oldHeight === undefined && !extension.busy) continue
             keys.push(key)
@@ -614,6 +719,24 @@ Surface {
         extension.startTransition(starts, targets, reducedMotion, Date.now()-start)
         rows.forceLayout()
     }
+    // Never retain a pooled delegate. Keep the live field, cursor and selection
+    // while the row is outside the viewport, then attach it by identity again.
+    function followEditor(cell) {
+        if (!cell) {
+            if (!editor.visible) return
+            if (!editor.editing) { closeText(); return }
+            cell = rows.itemAtCell(Qt.point(editColumn, editRow))
+            if (!cell || cell.pooled || cell.row !== editRow || cell.column !== editColumn
+                    || model.rowKey(editRow) !== editKey) {
+                editor.attached = false
+                return
+            }
+        }
+        editor.cellX = rows.x + cell.x - rows.contentX
+        editor.cellY = rows.y + cell.y + cell.rowShift - rows.contentY
+        editor.cellWidth = cell.width; editor.cellHeight = cell.height
+        editor.attached = true
+    }
     function hideText() {
         pendingOpen = null
         editor.visible = false; editRow = -1; editColumn = -1
@@ -644,9 +767,7 @@ Surface {
         }
         insertionKey = ""
         editKey = model.rowKey(row); editRow = row; editColumn = column
-        const point = cell.mapToItem(root.clippingItem, 0, 0)
-        editor.cellX = point.x; editor.cellY = point.y
-        editor.cellWidth = cell.width; editor.cellHeight = cell.height
+        followEditor(cell)
         editor.textTop = wholeText ? 4 : Math.max(0, (rowHeight - fontMetrics.height) / 2)
         editor.alignRight = !!columnItems[column].numeric
         editor.lead = cell.lead
@@ -794,7 +915,7 @@ Surface {
     Connections { target: root.state
         function onChanged() { root.redraw() }
         function onBeforeReset() {
-            root.captureAnchor(); root.closeText(); root.finishClosing()
+            root.captureAnchor(); root.closeText(); root.finishClosing(); branchClock.finish()
             // Do not lay out the old rows while the source is resetting. The
             // view stays where it is until the reset has settled its row.
             root.changingHeights = true
@@ -841,7 +962,7 @@ Surface {
         id: totalRow; y: root.height-height-(horizontalBar.visible ? horizontalBar.height : 0); height: root.footerHeight; width: root.width; clip: true
         // the band of the totals to the table's right edge, under the bar's lane (Daniel 21/11/2026); the bar over it
         Rectangle { anchors.fill: parent; color: Theme.colors.panel; z: -1 }
-        Row { x: -rows.contentX
+        Row { x: rows.x - rows.contentX
             // Keep delegates alive across width changes, including numeric
             // measurements delivered while the page is still incubating.
             Repeater {
@@ -850,8 +971,14 @@ Surface {
                     required property int index
                     readonly property var modelData: root.columnItems[index]
                     width: modelData.width; height: totalRow.height; color: Theme.colors.panel
-                    Text { x: 8; width: parent.width-2*x; text: root.totals[modelData.key] || ""; textFormat: Text.PlainText
-                        readonly property real requiredWidth: modelData.numeric && implicitWidth > width ? implicitWidth + 2*x : 0
+                    Text {
+                        objectName: "total-" + modelData.key
+                        x: root.leadOf(index, 0)
+                        readonly property real margins: x + root.trailingRoom(index, false)
+                        width: Math.max(0, parent.width - margins)
+                        horizontalAlignment: modelData.numeric ? Text.AlignRight : Text.AlignLeft
+                        text: root.totals[modelData.key] || ""; textFormat: Text.PlainText
+                        readonly property real requiredWidth: modelData.numeric && implicitWidth > width ? implicitWidth + margins : 0
                         onRequiredWidthChanged: if (requiredWidth > 0) root.fitNumber(modelData.key, requiredWidth)
                         font: root.font; color: Theme.colors.text; anchors.verticalCenter: parent.verticalCenter }
                 }
@@ -868,6 +995,8 @@ Surface {
     }
     TableView {
         id: rows; objectName: "dataViewport"
+        readonly property bool panning: panButton.active && dragging && !root.dragKeys.length
+        onPanningChanged: dragGrip.track(rows, panning, Qt.SizeAllCursor)
         x: 0; y: root.headerHeight; width: Math.max(0, root.width)
         height: Math.max(0, root.height-y-root.footerHeight-(horizontalBar.visible ? horizontalBar.height : 0))
         // The Surface carries this bar out of the view to draw it above the cells (barItem); out of its Flickable Qt
@@ -878,14 +1007,20 @@ Surface {
         // In its Flickable Qt lays the bar over the last row (Daniel 20/11/2026, the bar covered the last visible
         // row): out of it, at the table's foot, in the room the view and the totals leave it, as the vertical one
         QQC.ScrollBar.horizontal: ScrollBar { id: horizontalBar; objectName: "dataHorizontalBar"; fades: false
+            onVisibleChanged: if (root.fitRows) fitLater.ask()
             parent: root.clippingItem; z: 3; x: rows.x; y: root.height-height; width: rows.width }
         model: projection
+        interactive: !root.fitRows
+        onContentHeightChanged: if (root.fitRows) fitLater.ask()
         clip: true; reuseItems: true; boundsBehavior: Flickable.StopAtBounds
         animate: false
         editTriggers: TableView.NoEditTriggers
         pointerNavigationEnabled: false
         keyNavigationEnabled: false
         columnSpacing: 0; rowSpacing: 0
+        // Never let TableView estimate the widths of columns outside
+        // the viewport. A jump to the end would shift all cells together.
+        contentWidth: root.columnsWidth
         columnWidthProvider: column => root.columnItems[column] ? root.columnItems[column].width : 0
         rowHeightProvider: row => {
             // rows that grow: only theirs is asked, by its place among them (no call to the model for every row)
@@ -924,7 +1059,8 @@ Surface {
                         height: ghostRow.modelData.height
                         sourceComponent: TreeBranch {
                             twig: true; last: ghostRow.modelData.last; ink: root.treeInk
-                            progress: ghostRow.remaining; step: ghostRow.index + 1; steps: root.closingRows.length + 1
+                            progress: branchClock.row === root.closeFrom - 1 ? branchClock.length : ghostRow.remaining
+                            step: ghostRow.index + 1; steps: root.closingRows.length + 1
                         }
                     }
                     Repeater { model: modelData.cells
@@ -943,14 +1079,14 @@ Surface {
         }
         // a layout the restore makes itself (its forceLayout) never asks for another restore: a row it could not
         // place waits for the view's next layout (a scroll, a size, new rows), or the two would ask each other for ever
-        onLayoutChanged: { root.polishCount++; root.treeRevision++; root.redraw(); if (root.restoreRow >= 0 && !root.restoring) settleLater.ask() }
+        onLayoutChanged: { root.polishCount++; root.treeRevision++; if (!pointer.pressed) pointer.settle(); if (editor.visible && editor.editing) root.followEditor(); root.redraw(); if (root.restoreRow >= 0 && !root.restoring) settleLater.ask() }
         onContentYChanged: {
-            root.closeText(); tipTimer.stop(); tip.visible = false; pointer.overExpander = false
+            root.followEditor(); tipTimer.stop(); tip.visible = false; if (!pointer.pressed) pointer.settle()
             if (extension.busy && !root.changingHeights) finishLater.ask()
             root.redraw()
         }
-        onMovementStarted: root.finishMotion()
-        onContentXChanged: { root.closeText(); tipTimer.stop(); tip.visible = false; pointer.overExpander = false; root.redraw() }
+        onMovementStarted: { branchClock.finish(); root.finishMotion() }
+        onContentXChanged: { root.followEditor(); tipTimer.stop(); tip.visible = false; if (!pointer.pressed) pointer.settle(); root.redraw() }
         Keys.onPressed: event => root.handleKey(event)
         // the table's Esc and Ctrl+A before the window's shortcuts, while they have something to do here
         Keys.onShortcutOverride: event => {
@@ -974,6 +1110,17 @@ Surface {
             // the four arrows (Daniel 28/11/2026: «quella croce con 4 frecce quando sto tenendo premuto», only then);
             // rows carried keep their label and line and the pointer as it is
             property bool overExpander: false
+            // Where the pointer is in the window: it stays while the pointer stays, whatever moves under it. Qt gives
+            // this area no new move when its rows open, close or move and the pointer does not, and its moves come
+            // before the view lays out the rows they bring: every layout looks again (Daniel 18/12/2026, after a
+            // click on the arrow, still, the hand became an arrow)
+            property point scenePoint: Qt.point(0, 0)
+            function settle() {
+                const p = mapFromItem(null, scenePoint.x, scenePoint.y)
+                const at = containsMouse ? rows.cellAtPosition(p, false) : Qt.point(-1, -1)
+                const cell = at.x === 0 && at.y >= 0 ? rows.itemAtCell(at) : null
+                overExpander = !!cell && cell.onExpander(p.x - cell.x)
+            }
             // Phased pixel wheels can also set Flickable.dragging. Track the button passively:
             // MouseArea.pressed is cancelled when the view takes the mouse grab.
             PointHandler {
@@ -981,13 +1128,7 @@ Surface {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 acceptedButtons: Qt.LeftButton
             }
-            cursorShape: panButton.active && rows.dragging && !root.dragKeys.length ? Qt.SizeAllCursor
-                       : overExpander && !root.dragKeys.length && !editor.visible ? Qt.PointingHandCursor : Qt.ArrowCursor
-            function expanderAt(x, y) {
-                const at = rows.cellAtPosition(Qt.point(x, y), false)
-                const cell = at.x === 0 && at.y >= 0 ? rows.itemAtCell(at) : null
-                return !!cell && cell.onExpander(x - cell.x)
-            }
+            cursorShape: overExpander && !root.dragKeys.length && !editor.visible ? Qt.PointingHandCursor : Qt.ArrowCursor
             onExited: { tipTimer.stop(); tip.visible = false; overExpander = false }
             // a drag of rows is the table's, not the view's flick
             preventStealing: root.rowsMovable
@@ -1015,15 +1156,16 @@ Surface {
                 root.state.set_column(root.columnItems[at.x].key)
                 if (mouse.button === Qt.RightButton) { root.contextRequested(root.chosenKeys); contextMenu.popup() }
                 else if (at.x === 0 && cell && cell.onExpander(mouse.x - cell.x))
-                    root.toggleRequested(key)
+                    root.toggleAt(key, at.y, cell.expanded)
                 else if (root.isNewRow && root.isNewRow(key)) {
                     if (root.cellEditable(at.y, at.x)) root.openText(at.y, at.x, 0)
                 }
                 else if (root.state.selectable(key) && mouse.button === Qt.LeftButton && !mouse.modifiers) { pressKey = key; pressPoint = point }
             }
+            onPressedChanged: dragGrip.track(this, pressed)
             onPositionChanged: mouse => {
                 hoverPoint = Qt.point(mouse.x,mouse.y)
-                if (!pressed) overExpander = expanderAt(mouse.x, mouse.y)
+                if (!pressed) { scenePoint = mapToItem(null, mouse.x, mouse.y); settle() }
                 if (!pressed && !editor.visible) { tip.visible = false; tipTimer.restart() }
                 if (!pressed || !root.rowsMovable || !pressKey || !(pressedButtons & Qt.LeftButton)) return
                 const p = mapToItem(root, mouse.x, mouse.y)
@@ -1053,6 +1195,10 @@ Surface {
                 // 27/11/2026, «dopo averlo aperto chiuso un po' di volte sparisce il pallino»: the empty field covered
                 // the first cell, its arrow and the host's marks, until the next click elsewhere)
                 if (at.x === 0 && cell.onExpander(mouse.x - cell.x)) return
+                if (root.activateOnDoubleClick) {
+                    root.activateRequested(root.model.rowKey(at.y), mouse.modifiers)
+                    return
+                }
                 const p = cell.textItem.mapFromItem(rows.contentItem, mouse.x, mouse.y)
                 const rendered = cell.renderedText()
                 const hit = textTools.hit(rendered, cell.textItem.width, root.font, root.wholeText, p.x, p.y, cell.metadata.numeric)
@@ -1096,6 +1242,13 @@ Surface {
         }
         if (event.key === Qt.Key_A && control && !shift) { state.select_all(); event.accepted = true; return }
         if (event.key === Qt.Key_F2) { openText(row, col, 0); event.accepted = true; return }
+        if (event.key === Qt.Key_Space && !event.modifiers && checkColumn && cellAction && hadCurrent) {
+            const check = cellAction(state.currentKey, checkColumn, true)
+            if (check && check.check !== undefined && check.enabled !== false)
+                cellActionRequested(state.currentKey, checkColumn, -1)
+            event.accepted = true
+            return
+        }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right || event.key === Qt.Key_Left) {
             const decor = projection.rowDecor(row)
             const kind = (decor >> 8) & 3, expanded = (decor & 1024) !== 0
@@ -1107,7 +1260,7 @@ Surface {
                 while (mother >= 0 && ((projection.rowDecor(mother) >> 1) & 127) >= depth) mother--
                 if (mother >= 0) { state.choose(model.rowKey(mother), event.modifiers); rows.positionViewAtRow(mother, TableView.Contain) }
             } else if (kind === 1 || kind === 2) {
-                if (event.key !== Qt.Key_Right && event.key !== Qt.Key_Left || event.key === Qt.Key_Right && !expanded || event.key === Qt.Key_Left && expanded) toggleRequested(key)
+                if (event.key !== Qt.Key_Right && event.key !== Qt.Key_Left || event.key === Qt.Key_Right && !expanded || event.key === Qt.Key_Left && expanded) toggleAt(key, row, expanded)
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) activateRequested(key,event.modifiers)
             event.accepted = true; return
         }
@@ -1129,13 +1282,14 @@ Surface {
         event.accepted=true
     }
     // Keep the shade over the visible cells when the last column leaves spare room.
-    readonly property real rowsEnd: columnItems.reduce((sum, column) => sum+column.width, 0)-rows.contentX
+    readonly property real columnsWidth: columnItems.reduce((sum, column) => sum + column.width, 0)
+    readonly property real rowsEnd: columnsWidth - rows.contentX
     EdgeFades { flickable: rows; spansSurface: false; contentEdge: root.rowsEnd; ground: root.fill; z: 1 }
     // The bars' states (thin, wide with the lane, dragged) drawn again by the software compositor as well
     Connections { target: verticalBar; function onAppearanceChanged() { root.redraw() } }
     Connections { target: horizontalBar; function onAppearanceChanged() { root.redraw() } }
     CellText { id: editor; visible: false; z: 10; font: root.font
-        viewport: rows
+        viewport: rows; frameLayer: root.frameLayer
         extendLine: root.expandEdit && !root.wholeText
         onDismissed: root.closeText(); onFocusLeft: root.commitText(false, false)
         onCommitted: onward => root.commitText(onward) }
@@ -1143,7 +1297,12 @@ Surface {
         window: root.Window.window
         editorItem: editor
         enabled: editor.visible
-        onOutside: root.commitText(false, false)
+        onOutside: point => {
+            for (const bar of [verticalBar, horizontalBar])
+                if (bar.visible && bar.contains(bar.mapFromItem(null, point))) return
+            root.commitText(false, false)
+        }
+        onDeactivated: root.commitText(false, false)
     }
     Connections { target: editor; function onChanged() { root.redraw() } }
     onSelectionActiveChanged: redraw()
@@ -1157,7 +1316,7 @@ Surface {
     ToolTip { id: tip; visible: false; delay: 0; placed: true }
     Menu { id: contextMenu; objectName: "dataContextMenu"
         MenuItem { text: Theme.tr("Cell text"); onTriggered: root.openText(root.currentRow,root.currentColumnIndex,0) }
-        MenuItem { text: Theme.tr("Copy cell"); onTriggered: root.copy("cell") }
+        MenuItem { objectName: "contextCopyCell"; text: Theme.tr("Copy cell"); onTriggered: root.copy("cell") }
         MenuItem { text: Theme.tr("Copy rows"); onTriggered: root.copy("rows") }
         MenuItem { text: Theme.tr("Copy description"); onTriggered: root.copy("description") }
         MenuItem { objectName: "contextCopyWithHeaders"; text: Theme.tr("Copy with headers")
@@ -1165,7 +1324,7 @@ Surface {
         // A Repeater places its delegates among Menu's static items. Insert the commands after their own rule.
         readonly property var shownCommands: root.contextCommands.filter(command => command.shown !== false)
         MenuItem { objectName: "contextCut"
-            text: (root.clipboardMode === "rows" ? root.clipboardActions?.cutRowsText : root.clipboardActions?.cutText) || ""
+            text: root.clipboardActions?.cutRowsText || ""
             shown: !!root.clipboardActions
             enabled: root.cellClipboard("canCut")
             onTriggered: root.cellClipboard("cut") }
@@ -1181,7 +1340,8 @@ Surface {
                 objectName: "contextCommand-" + modelData.id
                 entry: ({text: modelData.textFor(root.chosenKeys.length), enabled: modelData.enabled, note: modelData.note,
                          keys: modelData.shortcut ? [modelData.shortcut] : []})
-                onTriggered: modelData.trigger()
+                onTriggered: root.movingCommands.includes(modelData.id) ? root.commanded(() => modelData.trigger())
+                                                                         : modelData.trigger()
             }
             onObjectAdded: (index, item) => {
                 for (let row = 0; row < contextMenu.count; ++row) {

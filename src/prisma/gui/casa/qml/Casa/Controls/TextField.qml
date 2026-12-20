@@ -20,11 +20,26 @@ T.TextField {
     function handleTextKey(event) { if (textKeys.handle(event)) C.ContextMenu.menu.popup(root, 0, root.height) }
     TextKeys { id: textKeys; editor: root; actions: textCommands; enabled: root.textKeysEnabled }
     property bool textKeysEnabled: true
-    Keys.forwardTo: [textKeys]
+    property var suggestions: null
+    Keys.forwardTo: suggestionList.item ? [suggestionList.item, textKeys] : [textKeys]
+    Loader {
+        id: suggestionList
+        active: root.enabled && !root.readOnly && !!root.suggestions
+        sourceComponent: TextSuggestions {
+            field: root
+            source: root.suggestions
+            onChosen: value => {
+                root.text = value
+                root.cursorPosition = root.length
+                root.textEdited()
+            }
+        }
+    }
 
     C.ContextMenu.menu: TextMenu { actions: textCommands }
     function openTextMenu(x, y) { const menu = C.ContextMenu.menu; if (!menu.visible) menu.popup(root, x, y) }
     onPressAndHold: event => root.openTextMenu(event.x, event.y)
+    ContextTap { onRequested: position => root.openTextMenu(position.x, position.y) }
 
     Loader { active: textCommands.pasteError !== ""
         sourceComponent: ToolTip { parent: root; text: textCommands.pasteError; visible: root.hovered } }

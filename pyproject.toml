@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "prisma"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Desktop IFC viewer"
 requires-python = ">=3.12"
 license = "GPL-3.0-or-later"
@@ -12,7 +12,7 @@ dependencies = ["PySide6==6.12.0", "numpy==2.5.4"]
 
 [project.optional-dependencies]
 mcp = ["mcp==2.3.0", "jsonschema==4.26.0", "pywin32==312; sys_platform == 'win32'"]
-dev = ["ruff==0.17.5"]
+dev = ["PyYAML==6.0.5", "ruff==0.17.5"]
 
 [project.scripts]
 prisma = "prisma.__main__:main"

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Casa.Theme
+import Casa.Tables 1.0
 import "TreeSelection.js" as TreeSelection
 Surface {
     id: root
@@ -17,6 +18,9 @@ Surface {
     property bool treeLines: true
     // how far each level goes in (Meridiana: 20)
     property real indentStep: ControlMetrics.chevronBox
+    // A compact host may ask for less than the radius plus the half-chevron.
+    // Leave the incoming arc and the next disclosure indicator separate.
+    readonly property real levelStep: treeLines ? Math.max(indentStep, ControlMetrics.chevronBox) : indentStep
     // the air above and below the text of a row: the density chosen in the appearance settings (design.Rows)
     property real rowAir: Theme.rowAir
     // a single root (a total over everything) shown as a first row at the level of its children, without an arrow,
@@ -43,7 +47,15 @@ Surface {
     property var selectedIds: []
     property string selectionAnchor: ""
     // The host owns the node names and decides which table rows a node accepts.
+    // Optional eye. A host returns {state: 0 hidden, 1 mixed, 2 shown, tip} or null.
+    property var visibilityFor: null
+    signal visibilityRequested(var node, bool exclusive)
+    signal rangePicked(var ids)
     property var canRename: null
+    // Same return value as DataTable.commitEdit: empty on success, otherwise a visible reason.
+    property var commitRename: null
+    signal renameFinished(var node, bool saved)
+    property bool savingName: false
     property var canDrop: null
     property var editingId: undefined
     signal renameRequested(var node, string text)
@@ -51,9 +63,51 @@ Surface {
     function beginRename(id) {
         const row = flattened.find(entry => entry.node.id === id)
         if (!row || !canRename || !canRename(row.node)) return false
+        if (editingId !== undefined) return false
+        finishMotion()
         cursorId = id
+        view.positionViewAtIndex(currentIndex, ListView.Contain)
+        view.forceLayout()
         editingId = id
         return true
+    }
+    function finishRename(editor, save, onward, restoreFocus) {
+        if (savingName || editingId === undefined) return
+        const node = editor.node, value = editor.text.trim()
+        const next = onward && flattened.slice(currentIndex + 1).find(row => canRename(row.node))
+        const changed = save && (node.draft ? !!value : value !== node.text && (!!value || !!commitRename))
+        savingName = true
+        try {
+            if (changed && commitRename) {
+                const reason = String(commitRename(node, value) || "")
+                if (reason) {
+                    editor.reason = reason
+                    editor.restoreFocus.ask()
+                    return
+                }
+            }
+            editingId = undefined
+            if (restoreFocus) forceActiveFocus()
+            if (changed) renameRequested(node, value)
+            renameFinished(node, !!changed)
+        } finally {
+            savingName = false
+        }
+        if (onward) {
+            advanceRename.targetId = next?.node.id
+            advanceRename.ask()
+        }
+    }
+    // The host may have rebuilt the branch. Never address a new row by its old index.
+    property Later advanceRename: Later {
+        property var targetId
+        onTriggered: {
+            const id = targetId
+            targetId = undefined
+            if (!root.activeFocus || root.editingId !== undefined) return
+            if (id === undefined || !root.beginRename(id))
+                root.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+        }
     }
     signal activated(var node)
     function pick(id, ctrl, shift) {
@@ -65,6 +119,21 @@ Surface {
     implicitHeight: root.rowHeight * Math.min(6, count)+2
     activeFocusOnTab: true
     Accessible.role: Accessible.Tree
+    // A row that is the same as before keeps its object: opening a branch then leaves the bindings of the rows already
+    // shown alone, instead of asking every visible row again (Daniel 18/12/2026, fluidity). One object, mutated and
+    // emptied in place, never assigned again: a new value would ask for the rows again in the middle of a change of
+    // model, with leadRow not yet told (the TypeError of line 43 on a SAL).
+    readonly property var keptRows: ({})
+    function keptRow(node, depth, last, axes) {
+        // a tree made with its model asks for its rows before keptRows has its first value
+        const old = keptRows ? keptRows[node.id] : undefined
+        if (old && old.node === node && old.depth === depth && old.last === last && old.axes.length === axes.length
+                && old.axes.every((axis, i) => axis === axes[i]))
+            return old
+        const row = {node: node, depth: depth, last: last, axes: axes}
+        if (keptRows) keptRows[node.id] = row
+        return row
+    }
     function flatten(nodes, depth, stems = []) {
         let rows = []
         for (let i = 0; i < nodes.length; ++i) {
@@ -74,7 +143,7 @@ Surface {
             const axes = treeLines ? stems.slice() : []
             if (treeLines && depth) axes.push(depth - 1)
             if (treeLines && open) axes.push(depth)
-            rows.push({node: node, depth: depth, last: last, axes: axes})
+            rows.push(keptRow(node, depth, last, axes))
             if (open) rows = rows.concat(flatten(node.children, depth + 1,
                     treeLines && depth && !last ? stems.concat(depth - 1) : stems))
         }
@@ -89,18 +158,33 @@ Surface {
         const next = expandedIds.slice()
         const at = next.indexOf(node.id)
         if (at < 0) next.push(node.id); else next.splice(at, 1)
+        // Keep the outgoing slots until we know whether the fold animates.
+        // Otherwise removing and immediately reinserting them drops their
+        // delegates between the model change and the first closing frame.
+        if (at >= 0 && rowMotionOn) departing = before
         expandedIds = next
         if (currentIndex < 0) cursorId = node.id
         unfoldBranch(index, before)
+        if (liftFrom < 0 && departing.length) departing = []
+        if (turnMotionOn && count !== before.length)
+            branchClock.start(index, String(node.id), at < 0, Math.min(Math.abs(count - before.length), Math.ceil(view.height / rowHeight)),
+                              !rowMotionOn)
     }
     // Daniel 10/12/2026, proposal 4 of 09/12/2026: the children of a branch opened grow from nought under it, the rows
     // below coming down with them; closing, the rows below come up over the gap. Theme.motion.FAST with EASE. The
     // rows are the new ones at once; a press or a key end the motion (finishMotion). Immediate with less motion and
     // for more rows than the view shows. `rowMotion: false` leaves it out.
+    TreeBranch.Motion { id: branchClock }
+    // where the rows' content stands in the scene, asked once for all the contours of the tree (TreeBranch.scrollBase)
+    readonly property point branchBase: ControlMetrics.scrollBase(view.contentItem)
     property bool rowMotion: true
     readonly property bool rowMotionOn: rowMotion && !Theme.reducedMotion
     onRowMotionOnChanged: if (!rowMotionOn) finishMotion()
-    onModelChanged: finishMotion()
+    // The arrow and the branch move as in DataTable (`turnMotion`), also with the rows immediate.
+    property bool turnMotion: true
+    readonly property bool turnMotionOn: turnMotion && !Theme.reducedMotion
+    onTurnMotionOnChanged: if (!turnMotionOn) branchClock.finish()
+    onModelChanged: { for (const id in keptRows) delete keptRows[id]; branchClock.finish(); finishMotion() }
     onExpandedIdsChanged: finishMotion()
     property real unfold: 1
     property int arriveFirst: -1
@@ -109,16 +193,20 @@ Surface {
     // Keep only the presentation of the outgoing rows until their clips close.
     // Selection and keyboard navigation already use the new flattened model.
     property var departing: []
-    readonly property var painted: liftFrom >= 0 ? departing : flattened
+    readonly property var painted: departing.length ? departing : flattened
     readonly property int firstMoving: liftFrom >= 0 ? liftFrom : arriveFirst
     readonly property int movingCount: liftFrom >= 0 ? departing.length - count : arriveLast - arriveFirst + 1
     readonly property real extent: liftFrom >= 0 ? 1 - unfold : unfold
     function unfoldBranch(index, before) {
         const change = count - before.length
         const shown = Math.max(1, Math.ceil(view.height / rowHeight))
-        if (!rowMotionOn || !root.visible || !change || Math.abs(change) > shown) return
+        if (!rowMotionOn || !root.visible || !change || change > shown) return
         if (change > 0) { arriveFirst = index + 1; arriveLast = index + change }
-        else { departing = before; liftFrom = index + 1 }
+        else {
+            // Keep the hinge, at most one screen of children, and the new siblings.
+            departing = -change <= shown ? before : before.slice(0, index + 1 + shown).concat(flattened.slice(index + 1))
+            liftFrom = index + 1
+        }
         unfolding.restart()
     }
     function finishMotion() {
@@ -189,10 +277,40 @@ Surface {
     borderWidth: framed ? Theme.line.HAIR : 0
     rounded: framed
     ListView { id: view; objectName: "surfaceScroll"; anchors.fill: parent; anchors.margins: root.frameThickness
-        onMovementStarted: root.finishMotion()
-        anchors.rightMargin: root.innerLane ? root.frameThickness + Theme.size.SCROLLBAR : 0; clip: true; model: root.painted.length; currentIndex: root.currentIndex
+        onMovementStarted: { branchClock.finish(); root.finishMotion() }
+        anchors.rightMargin: root.innerLane ? root.frameThickness + Theme.size.SCROLLBAR : 0
+        clip: true; currentIndex: root.currentIndex
+        reuseItems: true
+        // An explicitly immediate fixed-height tree needs only the visible rows.
+        Binding on cacheBuffer { when: !root.rowMotion && !root.wrapLabels; value: 0 }
+        // Keep one model for the view's lifetime. Switching model types while
+        // Qt reuses delegates can invalidate a row during a theme change.
+        // During a fold painted includes the outgoing children until they close.
+        model: slotsModel
+        ListModel {
+            id: slotsModel
+            property var previous: []
+            property var entries: root.painted
+            onEntriesChanged: {
+                const delta = entries.length - count
+                if (delta) {
+                    let at = 0
+                    while (at < Math.min(previous.length, entries.length)
+                           && previous[at].node.id === entries[at].node.id) ++at
+                    if (delta > 0) insert(at, Array(delta).fill({slot: true}))
+                    else remove(at, -delta)
+                }
+                previous = entries
+            }
+        }
         onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-        delegate: MenuItem { id: treeRow; required property int index
+        // The row is the control template itself: it draws its own ground and line (below), and the kit's MenuItem
+        // built its menu entry (mark, text, keys) for every row only to throw it away, the most part of the time of a
+        // branch opened for the first time (Daniel 18/12/2026, fluidity). Hover and the body font as MenuItem's.
+        delegate: T.MenuItem { id: treeRow; required property int index
+            hoverEnabled: true
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.text.body.size
             // Keep the visual slots on reorder. A retiring slot can briefly outlive its row.
             readonly property var modelData: root.painted[index] ?? ({node: {text: ""}, depth: 0})
             readonly property bool opens: !modelData.lead && !!modelData.node.children && modelData.node.children.length > 0
@@ -209,8 +327,9 @@ Surface {
             implicitHeight: restHeight
             height: moving ? ControlMetrics.movingEdge(restHeight, root.extent) : restHeight
             clip: moving
-            leftPadding: modelData.depth * root.indentStep + (root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) : 0)
-            rightPadding: root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) + ControlMetrics.rowPad : Theme.space.XXS
+            leftPadding: modelData.depth * root.levelStep + (root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) : 0)
+            rightPadding: (root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) + ControlMetrics.rowPad : Theme.space.XXS)
+                          + (root.visibilityFor ? Theme.size.CHIP + Theme.space.XS : 0)
             // a row that grows keeps its content where it rests, uncovered from the top (the foot's padding below
             // nought, so the content keeps the whole row's height inside the clip)
             topPadding: 0; bottomPadding: moving ? height - restHeight : 0
@@ -233,19 +352,26 @@ Surface {
                 }
             }
             Repeater {
-                model: treeRow.modelData.axes || []
+                // Keep the graphical slots when a recycled row has a fresh array of axes.
+                model: treeRow.modelData.axes?.length ?? 0
                 delegate: TreeBranch {
-                    required property int modelData
+                    required property int index
+                    readonly property int axisDepth: treeRow.modelData.axes?.[index] ?? -1
+                    scrollContent: view.contentItem
+                    scrollBase: root.branchBase
                     readonly property bool tracing: (treeRow.moving || treeRow.hinge)
-                        && modelData >= (root.painted[root.firstMoving - 1]?.depth ?? 0)
-                    progress: tracing ? root.extent : 1
-                    step: tracing ? treeRow.branchStep : 0
-                    steps: tracing ? root.movingCount + 1 : 1
-                    twig: modelData === treeRow.modelData.depth - 1
+                        && axisDepth >= (root.painted[root.firstMoving - 1]?.depth ?? 0)
+                    readonly property int distance: treeRow.index - branchClock.row
+                    readonly property bool drawing: branchClock.row >= 0 && distance >= 0 && (branchClock.opening || root.liftFrom >= 0) && distance <= branchClock.count
+                        && axisDepth >= (root.painted[branchClock.row]?.depth ?? 0)
+                    progress: drawing ? branchClock.length : tracing ? root.extent : 1
+                    step: drawing ? distance : tracing ? treeRow.branchStep : 0
+                    steps: drawing ? branchClock.count + 1 : tracing ? root.movingCount + 1 : 1
+                    twig: axisDepth === treeRow.modelData.depth - 1
                     last: treeRow.modelData.last
-                    x: treeRow.contentItem.x + (modelData - treeRow.modelData.depth) * root.indentStep
+                    x: treeRow.contentItem.x + (axisDepth - treeRow.modelData.depth) * root.levelStep
                        + arrowBox.width / 2 - ControlMetrics.branchLine / 2
-                    y: modelData === treeRow.modelData.depth
+                    y: axisDepth === treeRow.modelData.depth
                        ? arrowBox.y + treeRow.contentItem.y + ControlMetrics.branchTop(arrowBox) : 0
                     height: Math.max(0, treeRow.restHeight - y)
                     ink: ControlMetrics.treeInk
@@ -254,7 +380,11 @@ Surface {
             contentItem: Row { id: line; spacing: Theme.space.XXS
                 Item { id: arrowBox; width: ControlMetrics.chevronBox; height: Math.min(parent.height, root.rowHeight)
                     opacity: line.parent.opens ? 1 : 0; anchors.top: parent.top
-                    Chevron { anchors.fill: parent; open: treeRow.hinge || root.expandedIds.indexOf(modelData.node.id) >= 0 }     // R592
+                    Chevron {
+                        anchors.fill: parent; color: ControlMetrics.treeInk
+                        open: treeRow.hinge || root.expandedIds.indexOf(modelData.node.id) >= 0
+                        progress: branchClock.row === treeRow.index ? branchClock.angle : open ? 1 : 0
+                    }
                     MouseArea {
                         anchors.fill: parent; enabled: line.parent.opens
                         onClicked: {
@@ -273,7 +403,7 @@ Surface {
                     wrapMode: root.wrapLabels ? Text.Wrap : Text.NoWrap
                     elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight }
                 Loader {
-                    active: titleLabel.truncated && treeRow.hovered
+                    active: titleLabel.truncated && treeRow.hovered && root.editingId === undefined
                     sourceComponent: Item {
                         ToolTip { parent: treeRow; text: treeRow.text; visible: treeRow.hovered && !treeRow.pressed }
                     }
@@ -282,6 +412,37 @@ Surface {
                     text: visible ? line.parent.amount : ""; enabled: root.enabled; anchors.verticalCenter: parent.verticalCenter
                     condensed: root.condensed; font.features: {"tnum": 1}
                     width: visible ? implicitWidth : 0; horizontalAlignment: Text.AlignRight }
+            }
+            Loader {
+                id: eyeSlot
+                z: 3
+                active: !!root.visibilityFor
+                readonly property var info: active ? root.visibilityFor(treeRow.modelData.node) : null
+                visible: !!info
+                width: Theme.size.CHIP; height: Math.min(width, treeRow.restHeight)
+                x: treeRow.width - width - Theme.space.XXS
+                y: (treeRow.restHeight - height) / 2
+                sourceComponent: Button {
+                    objectName: "treeVisibility"
+                    flat: true; compact: true
+                    iconName: "eye"
+                    tip: eyeSlot.info?.tip || ""
+                    Accessible.name: treeRow.text + " " + tip
+                    readonly property int shown: eyeSlot.info?.state ?? 2
+                    onClicked: root.visibilityRequested(treeRow.modelData.node, false)
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Theme.icon.CONTROL; height: Theme.line.FOCUS
+                        rotation: parent.shown === 0 ? -45 : 0
+                        visible: parent.shown !== 2
+                        color: Theme.colors.text
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: mouse => root.visibilityRequested(treeRow.modelData.node, !!(mouse.modifiers & Qt.ControlModifier))
+                    }
+                }
             }
             DropArea {
                 id: targetArea
@@ -296,25 +457,57 @@ Surface {
             }
             Loader {
                 active: root.editingId !== undefined && root.editingId === modelData.node.id
-                x: line.x + titleLabel.x; y: 0; width: titleLabel.width; height: parent.height
+                // Only the label is covered. Its left edge and baseline stay on the original text.
+                x: line.x + titleLabel.x - Theme.space.XXS
+                width: titleLabel.width + Theme.space.XXS
+                height: treeRow.height
                 z: 2
-                sourceComponent: TextField {
-                    objectName: "treeNameEditor"
+                sourceComponent: CellText {
+                    id: nameEditor
+                    property var node
+                    viewport: parent
+                    frameLayer: parent
+                    x: 0; y: 0; width: parent.width; height: parent.height
+                    editing: true
+                    font: titleLabel.font
+                    lead: Theme.space.XXS
+                    textTop: Math.max(0, line.y + titleLabel.y)
+                    field.objectName: "treeNameEditor"
+                    field.renderType: titleLabel.renderType
+                    field.wrapMode: TextEdit.NoWrap
+                    contentWidth: Math.max(width, field.contentWidth + lead + field.rightPadding)
+                    function followCursor() {
+                        const cursor = field.cursorRectangle
+                        contentX = Math.max(0, Math.min(cursor.x - lead,
+                            Math.max(contentX, cursor.x + field.rightPadding - width)))
+                    }
+                    Connections { target: nameEditor.field; function onCursorRectangleChanged() { nameEditor.followCursor() } }
+                    property Later restoreFocus: Later {
+                        onTriggered: {
+                            if (nameEditor.visible && root.editingId === nameEditor.node.id)
+                                nameEditor.field.forceActiveFocus()
+                        }
+                    }
                     Component.onCompleted: {
-                        text = modelData.node.text
-                        forceActiveFocus()
-                        selectAll()
+                        node = treeRow.modelData.node
+                        text = node.draft ? "" : node.text
+                        open(0)
+                        field.selectAll()
+                        contentX = 0
                     }
-                    function finish(save) {
-                        if (root.editingId !== modelData.node.id) return
-                        const node = modelData.node, value = text.trim()
-                        root.editingId = undefined
-                        root.forceActiveFocus()
-                        if (save && value && value !== node.text) root.renameRequested(node, value)
+                    onCommitted: onward => root.finishRename(this, true, onward, true)
+                    onDismissed: root.finishRename(this, false, false, true)
+                    onFocusLeft: {
+                        if (reason) restoreFocus.ask()
+                        else root.finishRename(this, true, false, false)
                     }
-                    onAccepted: finish(true)
-                    Keys.onEscapePressed: finish(false)
-                    onActiveFocusChanged: if (!activeFocus && root.editingId === modelData.node.id) root.editingId = undefined
+                    CellTextGuard {
+                        window: root.Window.window
+                        editorItem: nameEditor
+                        enabled: nameEditor.visible
+                        onOutside: root.finishRename(nameEditor, true, false, false)
+                        onDeactivated: root.finishRename(nameEditor, true, false, false)
+                    }
                 }
             }
             onPressed: root.pointAtRow(index)
@@ -328,6 +521,7 @@ Surface {
                     if (mouse.accepted) {
                         root.forceActiveFocus(Qt.MouseFocusReason); root.pointAtRow(index)
                         root.pick(modelData.node.id, !!(mouse.modifiers & Qt.ControlModifier), !!(mouse.modifiers & Qt.ShiftModifier))
+                        root.rangePicked(root.selectedIds)
                     }
                 } }
         }

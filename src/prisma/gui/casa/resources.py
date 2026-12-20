@@ -28,6 +28,9 @@ ICONS = {
     'zoom_in': 'magnifying-glass-plus', 'zoom_out': 'magnifying-glass-minus',
     'report_logo': 'image', 'report_profile': 'signature',
     'selection-all': 'selection-all', 'selection-slash': 'selection-slash',
+    'house': 'house', 'parallel': 'cube-focus', 'fit': 'frame-corners',
+    'pin': 'push-pin', 'section_toggle': 'cube-transparent', 'section_rotate': 'arrows-clockwise',
+    'section_align': 'magnet', 'section_reset': 'arrow-counter-clockwise',
 }
 FORMAT_LABELS = {
     'pdf': 'PDF', 'csv': 'CSV', 'xlsx': 'XLSX', 'docx': 'DOCX', 'odt': 'ODT', 'dxf': 'DXF',

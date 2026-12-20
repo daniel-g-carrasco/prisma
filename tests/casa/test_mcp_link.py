@@ -115,8 +115,8 @@ class LinkTests(KeptClipboard, WorkbenchFixture, unittest.TestCase):
         self.connect_by_gesture()
         self.assertEqual(self.link.command.text, 'Scollega assistente')
         self.assertTrue(self.link.command.checked)
-        line = QGuiApplication.clipboard().text()
-        self.assertEqual(line, '--mcp --window ' + self.code())
+        line = '--mcp --window ' + self.code()
+        self.assertNotEqual(QGuiApplication.clipboard().text(), line)
         _dialog, copies = self.dialog_buttons('shellCommandDialog')
         self.assertEqual(sorted(copies), ['Copia il codice', 'Copia per Claude Code', 'Copia per Codex'])
         gesture.click(self.window, center(copies['Copia per Codex']))
@@ -285,6 +285,36 @@ class LinkTests(KeptClipboard, WorkbenchFixture, unittest.TestCase):
         until(lambda: not self.link.trusted, timeout=6)                   # no call for 1.5 s: the trust ends
         until(lambda: not sign.property('visible'))
         self.assertEqual(self.link.command.tip, '')
+
+    def test_pairing_waits_for_permission_before_disclosing_the_document(self):
+        self.link._confirm_pairing = True
+        for answer in ('no', 'yes'):
+            self.assertTrue(self.link.start([contracts.Level.READ]))
+            client = self.client()
+            first = self.call(client, 'open_document')
+            until(lambda: self.link.review.shown)
+            self.assertFalse(first.done())
+            with self.assertRaises(contracts.AccessError):
+                wait_for(self.call(client, 'open_document'))
+            self.link.review.answer(answer)
+            if answer == 'no':
+                until(lambda: not self.link.linked)
+                with self.assertRaises(contracts.AccessError):
+                    wait_for(first)
+            else:
+                wait_for(first)
+                wait_for(self.call(client, 'open_document'))
+                self.assertFalse(self.link.review.shown)
+
+    def test_stop_forgets_only_our_clipboard_text(self):
+        for later in ('', 'keep me'):
+            self.assertTrue(self.link.start([contracts.Level.READ]))
+            self.link._copy()
+            if later:
+                QGuiApplication.clipboard().setText(later)
+            self.link.stop()
+            self.assertEqual(QGuiApplication.clipboard().text(), later)
+            self.assertFalse(self.link.copied)
 
     def test_c6_a_new_code_after_the_first_client_keeps_the_session(self):
         self.connect_by_gesture()

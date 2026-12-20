@@ -195,11 +195,12 @@ T.Dialog {
         // the pointer over it is the one of everything that moves, four arrows, as on the panels' titles (DockPanel)
         MouseArea { objectName: "dialogCarry"; anchors.fill: parent; acceptedButtons: Qt.LeftButton; cursorShape: Qt.SizeAllCursor
             property point from: Qt.point(0, 0)
-            property point pressed: Qt.point(0, 0)
-            onPressed: mouse => { from = root.kept; pressed = mapToItem(null, mouse.x, mouse.y) }
+            property point originPoint: Qt.point(0, 0)
+            onPressed: mouse => { from = root.kept; originPoint = mapToItem(null, mouse.x, mouse.y) }
+            onPressedChanged: dragGrip.track(this, pressed)
             onPositionChanged: mouse => {
                 const at = mapToItem(null, mouse.x, mouse.y)
-                root.carry(from, at.x - pressed.x, at.y - pressed.y) }
+                root.carry(from, at.x - originPoint.x, at.y - originPoint.y) }
             // R628: where it was left, as it is seen (a drag past the limit does not leave it waiting out there)
             onReleased: root.spot = root.kept } }
     // the body: what the window was given, in a view that scrolls it when it is taller than the room
@@ -330,6 +331,7 @@ T.Dialog {
                     moved = false
                     root.resizing = true
                 }
+                onPressedChanged: dragGrip.track(this, pressed)
                 onPositionChanged: mouse => {
                     if (!root.resizing) return
                     const at = mapToItem(null, mouse.x, mouse.y)

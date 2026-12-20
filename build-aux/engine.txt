@@ -1,0 +1,1 @@
+./build-aux/flatpak/meridiana_ifc-0.2.0+02d36e2c-py3-none-any.whl --hash=sha256:8fd974b5ec305f7cfcea6c8c8e4bfae2b6e143bfe488bf2a358f4251e25c97e8

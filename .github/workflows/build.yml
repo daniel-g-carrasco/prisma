@@ -1,0 +1,97 @@
+name: Desktop packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/test.yml
+
+  windows:
+    needs: checks
+    runs-on: windows-2025
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: >-
+          python -m pip install --only-binary=:all: --require-hashes -r build-aux/windows/requirements.txt -r build-aux/engine.txt
+      - run: python -m pip install --no-deps --no-build-isolation -e ".[mcp]"
+      - run: python -m pip check
+      - run: python tools/compile_po.py --python
+      - run: python -m PyInstaller build-aux/windows/prisma.spec
+      - name: Build the per-user installer
+        run: |
+          $version = python -c "from prisma import __version__;print(__version__)"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" build-aux/windows/prisma.iss
+          exit $LASTEXITCODE
+      - name: Check associations, IFC loading and upgrade with a running viewer
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $setup = (Get-Item dist/*.exe).FullName
+          python tools/check_installer.py --hosted $setup "$env:RUNNER_TEMP\Prisma-test"
+      - run: python -m zipfile -c dist/prisma-windows.zip dist/Prisma
+      - name: Inventory the Windows packages
+        run: |
+          python tools/desktop_files.py dist/Prisma dist/windows-files.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $files = (Get-ChildItem dist/*.exe,dist/*.zip).FullName
+          python tools/release_inventory.py create --revision $env:GITHUB_SHA --qt-inventory dist/Prisma/_internal/share/licenses/DEPENDENCIES.json @files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.inventory.json
+            dist/windows-files.json
+          if-no-files-found: error
+
+  flatpak:
+    needs: checks
+    runs-on: ubuntu-24.04
+    env:
+      APP_ID: io.github.daniel_g_carrasco.prisma
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the KDE SDK and runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
+      - name: Build the stable bundle and exercise the installed reader
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir "build-aux/flatpak/$APP_ID.yml"
+          flatpak build-bundle repo prisma.flatpak "$APP_ID" stable
+          flatpak install --user --noninteractive --no-deps --bundle ./prisma.flatpak
+          flatpak info --user --show-permissions "$APP_ID//stable" > "$RUNNER_TEMP/permissions"
+          grep -q '^shared=' "$RUNNER_TEMP/permissions"
+          if grep -Eq '^shared=(.*;)?network(;|$)' "$RUNNER_TEMP/permissions"; then exit 1; fi
+          python3 tests/ifc_sample.py "$RUNNER_TEMP/Model A.ifc"
+          flatpak run --no-documents-portal --filesystem="$RUNNER_TEMP/Model A.ifc:ro" "$APP_ID//stable" --smoke-test -- "$RUNNER_TEMP/Model A.ifc"
+          python3 tools/release_inventory.py create --revision "$GITHUB_SHA" --flatpak build-dir prisma.flatpak
+          python3 tools/desktop_files.py build-dir/files flatpak-files.json
+          git archive --format=tar.gz -o prisma-sources.tar.gz HEAD
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: flatpak
+          path: |
+            prisma.flatpak
+            prisma.flatpak.inventory.json
+            flatpak-files.json
+            prisma-sources.tar.gz
+          if-no-files-found: error

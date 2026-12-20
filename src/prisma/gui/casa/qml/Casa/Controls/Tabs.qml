@@ -3,11 +3,12 @@ import QtQuick.Layouts
 import Casa.Theme
 Segments {
     readonly property bool inCardHead: parent?.cardHead === true
-    x: inCardHead ? Math.round((parent.width - width) / 2) : 0
-    width: inCardHead ? Math.min(implicitWidth, parent.width) : implicitWidth
+    // in a card's head the tabs are a thing of a title bar (Daniel 18/12/2026, ControlMetrics.headBar): a control high,
+    // as Segments, from the bar's first box to its last
+    width: inCardHead ? parent.width : implicitWidth
     Layout.alignment: Qt.AlignHCenter
     Layout.maximumWidth: parent ? parent.width : implicitWidth
     dimDisabled: false
     segmentExtra: 0
-    padding: ControlMetrics.inset
+    padding: inCardHead ? Theme.space.XXS : ControlMetrics.inset
 }

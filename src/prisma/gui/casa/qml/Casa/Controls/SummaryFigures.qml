@@ -48,7 +48,7 @@ Item {
             required property int index
             readonly property int column: index % root.columns
             readonly property int line: Math.floor(index / root.columns)
-            implicitHeight: words.implicitHeight + 2 * root.padY
+            implicitHeight: words ? words.implicitHeight + 2 * root.padY : 0
             objectName: "summaryFigure" + index
             x: column * (root.part + root.gap); y: line * (root.partHeight + root.gap)
             width: root.part; height: root.partHeight
@@ -88,7 +88,7 @@ Item {
                         font.features: ({"tnum": 1})
                     }
                     Label {
-                        x: figure.width + Theme.space.XS; anchors.baseline: figure.baseline
+                        x: figure.width + Theme.space.XS; anchors.baseline: figure?.baseline
                         text: slot.modelData.unit || ""; textStyle: "body"
                     }
                 }

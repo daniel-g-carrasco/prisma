@@ -1,0 +1,162 @@
+name: Stable desktop release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prisma-stable
+  cancel-in-progress: false
+
+jobs:
+  version:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Require the protected main tip and release reviewers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected) | .commit.sha')" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '.protection_rules[].type' | grep -Fx required_reviewers
+      - name: Only matching stable versions
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          PYTHONPATH=src python3 - <<'PY'
+          import os, tomllib, prisma
+          version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          if version != prisma.__version__ or "v" + version != os.environ["GITHUB_REF_NAME"]:
+              raise SystemExit("Tag and package versions must match")
+          PY
+  security:
+    needs: version
+    uses: ./.github/workflows/security.yml
+
+  packages:
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  verify:
+    needs: [packages, security]
+    outputs:
+      verification_key: ${{ steps.identity.outputs.key }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Check the packages against the build revision
+        run: |
+          set -euo pipefail
+          cd artifacts
+          test -s "prisma-setup-$GITHUB_REF_NAME-windows-x64.exe"
+          test -s prisma-windows.zip
+          test -s prisma.flatpak
+          test -s prisma-sources.tar.gz
+          gzip -dc prisma-sources.tar.gz > "$RUNNER_TEMP/src.tar"
+          test "$(git get-tar-commit-id < "$RUNNER_TEMP/src.tar")" = "$GITHUB_SHA"
+          git -C .. archive --format=tar HEAD | cmp - "$RUNNER_TEMP/src.tar"
+          python3 ../tools/release_inventory.py check --revision "$GITHUB_SHA" ./*.exe ./*.zip ./*.flatpak
+      - name: Look up advisories
+        run: python3 tools/release_inventory.py audit artifacts/*.exe artifacts/*.zip artifacts/*.flatpak
+      - name: Read the public verification key from the approved revision
+        id: identity
+        run: |
+          set -euo pipefail
+          key=$(PYTHONPATH=src python3 -c 'from prisma import PUBLIC_KEY; print(PUBLIC_KEY)')
+          [[ $key =~ ^[A-Za-z0-9+/]{56}$ ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Seal the verified inputs
+        run: |
+          set -eu
+          cd artifacts
+          files=("prisma-setup-$GITHUB_REF_NAME-windows-x64.exe" prisma-windows.zip prisma.flatpak)
+          test -s windows-files.json
+          test -s flatpak-files.json
+          tar cf ../verified.tar -- "${files[@]}" "${files[@]/%/.inventory.json}" prisma-sources.tar.gz windows-files.json flatpak-files.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified
+          path: verified.tar
+          if-no-files-found: error
+
+  sign:
+    needs: verify
+    environment: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified
+      - run: mkdir artifacts && tar xf verified.tar -C artifacts
+      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Sign and verify all artifacts
+        env:
+          public: ${{ needs.verify.outputs.verification_key }}
+          SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          set -eu
+          umask 077
+          dpkg-query -W -f='${Package} ${Version}\n' minisign > artifacts/signing-tools.txt
+          sha256sum "$(command -v minisign)" >> artifacts/signing-tools.txt
+          key="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" | tr -d '\r' > "$key"
+          test -n "$public" && test -s "$key" || exit 1
+          for file in artifacts/*; do
+            minisign -Sm "$file" -s "$key" -t "timestamp:$(date +%s) file:$(basename "$file") hashed tag:$GITHUB_REF_NAME" </dev/null
+            minisign -Vm "$file" -P "$public"
+          done
+          tar cf signed.tar artifacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed
+          path: signed.tar
+          if-no-files-found: error
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed
+      - name: Verify the update key and all signatures
+        run: |
+          set -euo pipefail
+          tar xf signed.tar
+          sudo apt-get update && sudo apt-get install -y minisign
+          public=$(PYTHONPATH=src python3 -c 'from prisma import PUBLIC_KEY; print(PUBLIC_KEY)')
+          for file in artifacts/*; do
+            [[ $file == *.minisig ]] || minisign -Vm "$file" -P "$public"
+          done
+      - name: Publish the verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file RELEASE_NOTES.md artifacts/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

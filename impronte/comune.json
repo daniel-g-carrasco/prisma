@@ -1,7 +1,7 @@
 {
   "format": 1,
   "group": "comune",
-  "upstream_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967",
+  "upstream_version": "9b2caa3419d37af406def3b18356303bc2094b36",
   "mappings": [
     [
       "comune/tests/test_impronte.py",
@@ -254,6 +254,14 @@
     [
       "extras/ifc/_wire_ifc.py",
       "src/prisma/app/_wire_ifc.py"
+    ],
+    [
+      "comune/src/data/files.py",
+      "src/prisma/data/files.py"
+    ],
+    [
+      "comune/tests/test_files.py",
+      "tests/test_files.py"
     ]
   ],
   "replacements": [],
@@ -262,379 +270,391 @@
       "source": "comune/flatpak/python3-mcp.json",
       "target": "build-aux/flatpak/python3-mcp.json",
       "sha256": "7dc74d6f92c54859a0d8145f47ad3daab2325c3be9b9ddaa0bb669d2a248b132",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "extras/ifc/_wire_ifc.py",
       "target": "src/prisma/app/_wire_ifc.py",
       "sha256": "94c5f26388c218f75184264b4e06753de184474437ce97cc60e1d22403240f0c",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/log.py",
       "target": "src/prisma/app/log.py",
-      "sha256": "7011ab26a317036014401bc483768226ba2c49c326c589b76eef9d47033f8475",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "341d9bf4722624e12629744de9f356cad1b02eb1564390775d50e7aff2bb6984",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_catalogue.py",
       "target": "src/prisma/app/mcp_catalogue.py",
       "sha256": "07b92d6ddb3b63f5ef073f6d81f8d0132f8191bef8b8501f3bcadbba54f19a05",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_contracts.py",
       "target": "src/prisma/app/mcp_contracts.py",
       "sha256": "6d5763992c6a02350626a065c64fef7df0d7ac58912fbe9a3979553d08d00a27",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_files.py",
       "target": "src/prisma/app/mcp_files.py",
       "sha256": "d935acfbeb6ade0a4a923a59f0c87d693c0d9aa23f3955a88c0a752373d1d4d2",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_jobs.py",
       "target": "src/prisma/app/mcp_jobs.py",
       "sha256": "4db7e42136ba877442be64465715d76c80684bf745d06e8c002d5fb9d18275a0",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_launch.py",
       "target": "src/prisma/app/mcp_launch.py",
       "sha256": "ec2e3bce77f551fcc06759f6d91724fd3ec760d186cd80f0fec603c338744748",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_launcher.py",
       "target": "src/prisma/app/mcp_launcher.py",
-      "sha256": "dc713610b7441709550b7db5198fd18bd52c1e3de67f7dcd8445c5e74c1151bd",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "228c87166d320e424cb70df9daee7e0d9a9120259583101f83ab8326aa07f240",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_link.py",
       "target": "src/prisma/app/mcp_link.py",
       "sha256": "e3d669b9ec7b2b8860f4cb395b12db4c8f1e19b439e47fdda633406d0dbb1f7b",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_pages.py",
       "target": "src/prisma/app/mcp_pages.py",
       "sha256": "299d5862997751f78a24002ac31aa84960082d350d271b134cca740a16fac3cf",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_review.py",
       "target": "src/prisma/app/mcp_review.py",
       "sha256": "de83155d474a477bc739e4c81f2448e79d1a277f6ab6a7ecddd82951ba634d84",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_runtime.py",
       "target": "src/prisma/app/mcp_runtime.py",
       "sha256": "58b53a9048749f340b11f4e56a91aa132a5a9fb02e28cdcbaabdd175a6e453c3",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_session.py",
       "target": "src/prisma/app/mcp_session.py",
       "sha256": "209f339ff4961b4cd58a4dc7efc4c5f02674b78e786107aa839a058786c40623",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/mcp_stdio.py",
       "target": "src/prisma/app/mcp_stdio.py",
       "sha256": "658c95ab53f5d1f7af83ee01d89201a5899763001c9030325d88de092e73ebe7",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/paths.py",
       "target": "src/prisma/app/paths.py",
-      "sha256": "7b509de8748897c46eb34bae27ec36c632eb626dfa37d20136cabfd54ff4801b",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "749f9c2e6b7a3d93124c5e05c676d0edfcfc24c6c3a165eb981227be41906e6e",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/work.py",
       "target": "src/prisma/app/work.py",
-      "sha256": "24401565908ea9cd44dd26bf0ab7438778549a49fae328c4a1f0cbf28cab6ba5",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "75b327bc05c86f597116ab437395d0e6c730d507b21895d98ff50228a0d9754d",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/workers/eta.py",
       "target": "src/prisma/app/workers/eta.py",
       "sha256": "592abdc68890fa548ee0074ec147300e922ff16bada7c0861623575559268f7b",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/workers/job.py",
       "target": "src/prisma/app/workers/job.py",
       "sha256": "dd3124501a7bb030e25069b2b2191636ceef438df070d9566830e455b71c3e0a",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/workers/process.py",
       "target": "src/prisma/app/workers/process.py",
       "sha256": "54126a639ea4b3646add2e6de0986adce9222f7652475053fb5fb9d9e1c17747",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/workers/runner.py",
       "target": "src/prisma/app/workers/runner.py",
       "sha256": "cba658b8c8667e1a5faaf2fec92652e878a62d1591ddb0b6eff11970e0b5929f",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/workers/wire.py",
       "target": "src/prisma/app/workers/wire.py",
       "sha256": "c5151570cb722471483981afa06b2a938b95d361939c6da98a3b315b59f26b3a",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/app/workers/worker.py",
       "target": "src/prisma/app/workers/worker.py",
-      "sha256": "331bb50ee81c9cf763a40859d54770b0a972dcc081ad3f9d6520f1d81034b734",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "16a29781ed66585ecf9a64e0619fe427ea5c1568387c59a9633253504e119670",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/core/compute/context.py",
       "target": "src/prisma/core/compute/context.py",
       "sha256": "f6c9d47dfb3c5b4a1cc3bfb066b9572faa9739967bf2a7fa18a022401f156862",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/core/compute/processes.py",
       "target": "src/prisma/core/compute/processes.py",
       "sha256": "11b3bf4db84627e4e339fecad3527668819d334a07377ff179383809ce546ac4",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/core/compute/procmem.py",
       "target": "src/prisma/core/compute/procmem.py",
       "sha256": "4a941d012eb961786a9945bdfcd1d52dbee05991dbd840813ef8bb1a7ca5d45f",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/core/compute/resources.py",
       "target": "src/prisma/core/compute/resources.py",
       "sha256": "d50b9f22e27078dc79a9f42a73f9f562cb778137c88c41767cdb3b36e3adcf5f",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/data/atomic.py",
       "target": "src/prisma/data/atomic.py",
-      "sha256": "619c83634207c29d0690b52006601a3d4659796be710c9f310df50d3e829527a",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "c63171a42bc34dbade73961b8bcdd506f6962fa99c2013545f8fd2a4616d2846",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "comune/src/data/files.py",
+      "target": "src/prisma/data/files.py",
+      "sha256": "a2a654480fae933aa50b5c56c293deb578a6e895ad4e7959188093c4dbe44e68",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/src/i18n.py",
       "target": "src/prisma/i18n.py",
       "sha256": "a806274ff51d92acf8a16a1bf327ab025f1bb95778ee5badd70841094fc7be71",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/_ceilings.py",
       "target": "tests/_ceilings.py",
       "sha256": "99cc7cdecf1c1c4865240c338f35e604b5e3b0fda572d3ddb41dd89b7de11dde",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/_mcp_client.py",
       "target": "tests/_mcp_client.py",
       "sha256": "05fef54483ac220028a35222d7d51c7d66d9a5833f77a427ede47e67fbdc12c2",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/_mcp_document.py",
       "target": "tests/_mcp_document.py",
       "sha256": "fd15508d3f2f38433493f44df2eb77f6054be2dea4b8f27c75bdfa9403b89456",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/_mcp_job.py",
       "target": "tests/_mcp_job.py",
       "sha256": "b416d06758480f962a5fea0b11b4cea0ddea0b41a5068ad5e51639d53dfc9cb5",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/_mcp_review_child.py",
       "target": "tests/_mcp_review_child.py",
       "sha256": "eccb090645067468979b5e9384bcabf3e6929b8ebba2beef040765929ae60c3c",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/_mcp_server.py",
       "target": "tests/_mcp_server.py",
       "sha256": "b77cd2f6d256165476f3b484b32ca2a6f9f2b7edd82b3e7082cd178d46e6dda5",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/_userfolders.py",
       "target": "tests/_userfolders.py",
-      "sha256": "3216ed2c8196d46c8befb6a27fed0f49be2d545dd16f48ec2d37919b3e76b263",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "e976d122fdf07280ec83488f80f8cfc7ac43fcf7d950d1981b826c1548629141",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_atomic.py",
       "target": "tests/test_atomic.py",
       "sha256": "7daa1db364ad0dafebc96fae0cb318b87bbb19c36c3a7e4eb3c347981dc7f363",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_ceilings.py",
       "target": "tests/test_ceilings.py",
       "sha256": "51eedacbcc8feb2f86b5d5916fc2496ca8837f28e29d682d5130084cfc90b16c",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "comune/tests/test_files.py",
+      "target": "tests/test_files.py",
+      "sha256": "2ad26049aff4aaef1bf762e90a5bdd7a1777eb5ae7fea213de31d1442a0a6496",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_i18n.py",
       "target": "tests/test_i18n.py",
       "sha256": "45acd92dcd6873c11551041adecd9519590cb80c433e0679df9a20e66d30a077",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_impronte.py",
       "target": "tests/test_impronte.py",
-      "sha256": "27f1add3acd8a1587a58331689afdd33f007f3282e19cd08e314bdcee71f7088",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "bf40f488972a916e6e40364a6b0833950edadafeed81426f7275ca27d6ab1bff",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_job_runner.py",
       "target": "tests/test_job_runner.py",
       "sha256": "406531b120354208b4b854347986cd4998095fa771aa193b8ff19773dd8f49b4",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_log.py",
       "target": "tests/test_log.py",
-      "sha256": "b0c7d1e50a31767a6e8753e0cc937655e6c6c0102c5ae16258666503a998e2dd",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "4f77488251455e55cc05c4f438d866a2d3cbb794f30ec6ccd1f4da0f22f9e638",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_files.py",
       "target": "tests/test_mcp_files.py",
       "sha256": "018ff74a23bd135e3ca8a6ec992f0dc7cfa91e2191a4e3cc60b9b7379a4a6519",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_jobs.py",
       "target": "tests/test_mcp_jobs.py",
       "sha256": "8088ea400e30d7dd2c39d2fd072114b9fe1eeb3834b12cea63b105c9dded0d0a",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_launch.py",
       "target": "tests/test_mcp_launch.py",
-      "sha256": "bf6f9c6e711fb06ca7e68a15ab907c26a17d71dce2e5433de6a49a61ad7ef5ff",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "d3ea3c1fa688ea827d4f4915e2399783ea81d529a8d1ea9beca0896d48ef1d5e",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_link.py",
       "target": "tests/test_mcp_link.py",
       "sha256": "f2a9a17c852dcc3cb533c22fb8fcceee17247f79b2b74a79aef3e667c93b669c",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_review.py",
       "target": "tests/test_mcp_review.py",
       "sha256": "e6b90d7bf6f5ca6ff24e0114ac6d7c6f2f1c54d453f7d86922a49f662ca8fc4a",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_session.py",
       "target": "tests/test_mcp_session.py",
       "sha256": "e05e615c5f3efd4230090d441d936d2a5a5ad448a813a8468ca13a9158e1bd05",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_shared.py",
       "target": "tests/test_mcp_shared.py",
       "sha256": "a4fe19854181fbda0b2b2d6b0cb43514be5604dd955709c5408d2f2f2e5f2787",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_mcp_stdio.py",
       "target": "tests/test_mcp_stdio.py",
       "sha256": "a41afd8a06865a5a89b854b4d219e7c634e1a3c9d614e7818e61f7fcf9832b82",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_paths.py",
       "target": "tests/test_paths.py",
       "sha256": "cb0552e62bce974f9efa6d3aac8d980878d3b8faecc1b492731af45afa80cbbf",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_processes.py",
       "target": "tests/test_processes.py",
       "sha256": "615698d572996a60302d6f2b35e29365ba7f154c3b67326c43f872d0c5a77c5d",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_procmem.py",
       "target": "tests/test_procmem.py",
       "sha256": "a4229bac1ea821ed2a610ecc0082ed13130fc15b2b61ca08131b29ef282a97e4",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_resources.py",
       "target": "tests/test_resources.py",
-      "sha256": "708337ec3cc829fca37d51de87683155641edffb1a6bb44822cab0e3b872a30f",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "9694177aa92143f0bb3bb6544c0228ebfd1b1403e4f23204f4e07f070ccb8211",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_strati.py",
       "target": "tests/test_strati.py",
       "sha256": "fc95f7279c4adf55d8fd440d67dfd59734da67c151e64cae23f4487fe107455b",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_tool_check_public.py",
       "target": "tests/test_tool_check_public.py",
-      "sha256": "7f28bc0ce1801310d404a45e3a040b9a26ff0ce2a18aa7ffbdc456f5a7643177",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "d0700c47a7fb349c9ad4df81895a823ad1efaa6d2a4fb31138b978d7c3d1c021",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_tool_compile_po.py",
       "target": "tests/test_tool_compile_po.py",
       "sha256": "e83e113ce393247342d5c1cb65ae35d379d952c010514cb04ed685acee31ad1e",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_userfolders.py",
       "target": "tests/test_userfolders.py",
-      "sha256": "e0c292b6185537e2b1d6fd00b5644a23acf4c3d0a2462d516bca170be1692a74",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "4cd4a4e686dbec62e425bd20f49f57ff8942a903f9c06087e72b9d9f1bd7ff45",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_work.py",
       "target": "tests/test_work.py",
-      "sha256": "4abca5ee5778a2a7da32c727cdccf119553542220383dbef768f8d8d8a02bf91",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "3c529146a627bdd1386d10cc8e1ea2e88de1692f249e2b950f51ba1c15a91bf3",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tests/test_work_eta.py",
       "target": "tests/test_work_eta.py",
       "sha256": "35ebc81eda96e1bc02e8527eecb1d31456e4ee19ab0cfc1a3a06510ed5c8e939",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tools/check_public.py",
       "target": "tools/check_public.py",
-      "sha256": "3ce527319bb6b845d8f174f673399fb3ce3ec8600d15e7a64225b96ebd0e5dbc",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "sha256": "576ba5e1ead152690321a8b80678a9a6e774e3a9910c454640763423cb6540ee",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tools/compile_po.py",
       "target": "tools/compile_po.py",
       "sha256": "e19f9865e13abc86bc3ba6c0e989fed4a3144e19fecfb7d4641f32ffaa0dc4c4",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     },
     {
       "source": "comune/tools/ruff.toml",
       "target": "tools/ruff.toml",
       "sha256": "fba65352bf9b0556e43b782e36848d3b2b14044876e68448474c44dc8f431e98",
-      "baseline_version": "0a7468fc4b454e1d2f230d1c9577e1b82447a967"
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
     }
   ]
 }

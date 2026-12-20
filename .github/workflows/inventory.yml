@@ -10,6 +10,17 @@ permissions:
   contents: read
 
 jobs:
+  published:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python tools/release_inventory.py release --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   wheel:
     name: Wheel inventory (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -46,9 +57,15 @@ jobs:
           python -m pip wheel --no-deps --wheel-dir "$temp_dir/wheels" .
           python -m venv "$temp_dir/wheel-env"
           wheel_python="$temp_dir/wheel-env/$ENVIRONMENT_PYTHON"
-          "$wheel_python" -m pip install "$temp_dir"/wheels/prisma-*.whl
+          if [[ $RUNNER_OS == Windows ]]; then
+            "$wheel_python" -m pip install --only-binary=:all: --require-hashes -r build-aux/windows/requirements.txt -r build-aux/engine.txt
+            "$wheel_python" -m pip install --no-deps "$temp_dir"/wheels/prisma-*.whl
+          else
+            "$wheel_python" -m pip install -r build-aux/geometry.txt "$(echo "$temp_dir"/wheels/prisma-*.whl)[mcp]"
+            "$wheel_python" -m pip install --no-deps --require-hashes -r build-aux/engine.txt
+          fi
           "$wheel_python" -m pip check
-          "$wheel_python" -m pip list --format=json --exclude pip --exclude setuptools > "$temp_dir/wheel-packages.json"
+          "$wheel_python" -m pip list --format=json --exclude pip > "$temp_dir/wheel-packages.json"
           (cd "$temp_dir" && "$wheel_python" -m prisma --smoke-test)
       - name: Verify and audit the installed dependency set
         shell: bash

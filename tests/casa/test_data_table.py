@@ -35,6 +35,73 @@ class DataTableTests(unittest.TestCase):
         self.assertEqual(moved.count(), 1)
         self.assertEqual((persistent.row(), model.rowKey(persistent.row())), (4, original))
 
+    def test_long_branch_reuses_visible_positions_and_refreshes_both_roles(self):
+        from PySide6.QtCore import QModelIndex
+
+        model = SyntheticModel()
+        projection = self.kit().TableProjection()
+        columns = self.controller()
+        projection.columns = columns
+        projection.setSourceModel(model)
+        projection.viewportUpdatesOnly = projection.keepVisibleSlots = True
+        projection.firstVisibleRow, projection.lastVisibleRow = 0, 5
+        initial = projection.rowCount()
+        updated = QSignalSpy(projection.dataChanged)
+        added = QSignalSpy(projection.rowsInserted)
+        removed = QSignalSpy(projection.rowsRemoved)
+        model.beginInsertRows(QModelIndex(), 2, 11)
+        model.keys[2:2] = [f"child:{n}" for n in range(10)]
+        model.endInsertRows()
+        self.assertEqual(added.at(0)[1:], [initial, initial + 9])
+        self.assertEqual(projection.rowCount(), initial + 10)
+        model.beginRemoveRows(QModelIndex(), 2, 11)
+        del model.keys[2:12]
+        model.endRemoveRows()
+        self.assertEqual(removed.at(0)[1:], [initial, initial + 9])
+        self.assertEqual(projection.rowCount(), initial)
+        self.assertEqual(updated.count(), 2)
+        for i in range(2):
+            start, end, roles = updated.at(i)
+            self.assertEqual((start.row(), end.row(), roles), (2, 5, [0, 256]))
+
+    def test_short_branch_keeps_cells_and_follows_selection_by_key(self):
+        with self.scene() as s:
+            s.root.setProperty('rowMotion', False)
+            s.state.choose('e:4', 0)
+            s.wait()
+            first = s.cell(2, 0)
+            created = s.root.property('createdDelegates')
+            for opened in (True, False):
+                s.model.toggle('e:1')
+                s.wait()
+                self.assertIs(s.cell(2, 0), first)
+                self.assertEqual(s.root.property('createdDelegates'), created)
+                self.assertEqual(s.model.rowKey(2), 'e:1/m:0' if opened else 'e:2')
+                self.assertEqual(first.property('display'), 'T001' if opened else 'T002')
+                self.assertEqual(first.property('depth'), int(opened))
+                self.assertTrue(s.cell(s.model.rowForKey('e:4'), 0).property('selected'))
+                self.assertFalse(s.cell(4 if opened else 6, 0).property('selected'))
+
+    def test_fold_reads_remapped_cells_without_rebuilding_source_indices(self):
+        class Direct(SyntheticModel):
+            def cell_data(self, row, column, role):
+                return super().data(super().index(row, column), role)
+
+        model = Direct()
+        projection = self.kit().TableProjection()
+        columns = self.controller()
+        projection.columns = columns
+        projection.setSourceModel(model)
+        columns.move('description', 'code')
+        model.toggle('e:1')
+        with patch.object(model, 'index', side_effect=AssertionError('second source index')):
+            self.assertEqual(projection.index(2, 0).data(), model.text('e:1/m:0'))
+            self.assertEqual(projection.index(2, 1).data(), 'T001')
+            self.assertEqual(projection.index(2, 1).data(256), 3)
+        ordinary = SyntheticModel()
+        projection.setSourceModel(ordinary)
+        self.assertEqual(projection.index(2, 1).data(), 'T002')
+
     def test_full_sort_remaps_persistent_projected_indices(self):
         from PySide6.QtCore import QPersistentModelIndex
 
@@ -278,13 +345,26 @@ C.List { width: 240; height: 120; model: Array.from({length: 40}, (_, i) => "Row
         benchmark = runpy.run_path(str(_setup.ROOT / 'tools/bench_table.py'))
         samples = [{'operation': operation, 'warmup': False, 'elapsed_ms': limit}
                    for operation, limit in benchmark['LIMITS'].items()]
-        rows = [{'samples': samples, 'memory': {'all': private}, 'pid': pid, 'evidence': str(pid)}
+        steady = {'p95': 33, 'max': 50, 'flashes': 0, 'redraws': 0, 'leaves': 10, 'pixels': 28}
+        rows = [{'samples': samples, 'memory': {'all': private}, 'pid': pid, 'evidence': str(pid),
+                 'scroll_frames': {'wheel': steady, 'touchpad': steady}}
                 for pid, private in enumerate((448_000_000, 449_000_000, 450_000_001))]
         report = benchmark['assess_gate'](rows)
         # Daniel, 18/11/2026: 450 MB for the whole process.
         self.assertEqual(report['failures'], ['private bytes 450000001 > 450000000'])
         rows[-1]['memory']['all'] = 450_000_000
         self.assertEqual(benchmark['assess_gate'](rows)['failures'], [])
+        for direction in ('left', 'right'):
+            for jumps, arrows in ((1, 25), (0, 0), (0, 25)):
+                sample = dict(steady, jumps=jumps, arrows=arrows)
+                rows[0]['scroll_frames'][direction] = sample
+                self.assertEqual(len(benchmark['assess_gate'](rows)['failures']), int(jumps or not arrows))
+        for field, value in (('p95', 34), ('max', 51), ('flashes', 1), ('redraws', 1), ('leaves', 0), ('pixels', 0)):
+            with self.subTest(field=field):
+                rows[0]['scroll_frames']['touchpad'] = dict(steady, **{field: value})
+                failures = benchmark['assess_gate'](rows)['failures']
+                self.assertEqual(len(failures), 1)
+                self.assertTrue(failures[0].startswith('touchpad:'))
 
     @contextmanager
     def scene(self, large=False, source=None):

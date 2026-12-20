@@ -48,7 +48,7 @@ def compare_arc(case, image, dpr, row, axis, radius, stroke, ink, last, outline)
     top = math.floor(origin.y() * dpr + .5)
     bottom = math.floor((origin.y() + row.height()) * dpr + .5)
     middle = (top + bottom) / 2
-    axis = (origin.x() + axis) * dpr
+    axis = math.floor((origin.x() + axis - 10) * dpr + .5) + 10 * dpr
     radius *= dpr
     half = stroke * dpr / 2
     cx, cy = axis + radius, middle - radius
@@ -59,6 +59,8 @@ def compare_arc(case, image, dpr, row, axis, radius, stroke, ink, last, outline)
     def inside(x, y):
         if abs(x - axis) <= half and (not last or y <= cy):
             return True
+        if x > cx:
+            return math.hypot(x - cx, y - middle) <= half
         return x <= cx and y >= cy and abs(math.hypot(x - cx, y - cy) - radius) <= half
 
     # Integrate the ideal annulus over each pixel, independently of Qt's SVG arcs.
@@ -80,6 +82,40 @@ def compare_arc(case, image, dpr, row, axis, radius, stroke, ink, last, outline)
 
 
 class BranchPixels(unittest.TestCase):
+    def test_tip_and_stem_use_the_same_pixel_grid(self):
+        for theme in ('light', 'dark'):
+            scene = TableScene(False, SCENE.replace('x: 13;', 'x: 13.5;').replace('x: 476;', 'x: 476.5;'),
+                               options={'theme': theme})
+            try:
+                scene.model.toggle('e:0')
+                scene.wait()
+                image = scene.window.grabWindow()
+                dpr = image.width() / scene.window.width()
+                starts = [b for b in walk(scene.root) if b.objectName() == 'treeBranch' and not b.property('twig')]
+                self.assertEqual(len(starts), 2)
+                for branch in starts:
+                    centre = branch.mapToScene(QPointF(branch.property('line')/2, 0)) * dpr
+                    x, y = round(centre.x()), round(centre.y())
+                    ink = branch.property('ink').red()
+
+                    def band(j, image=image, x=x, ink=ink, dpr=dpr):
+                        background = image.pixelColor(x-round(7*dpr), j).red()
+                        weights = [(i+.5, (image.pixelColor(i, j).red()-background)/(ink-background))
+                                   for i in range(x-round(6*dpr), x+round(6*dpr))]
+                        mass = sum(a for _, a in weights)
+                        self.assertGreater(mass, dpr)
+                        return sum(i*a for i, a in weights)/mass, mass
+
+                    arm, area = band(y-round(3*dpr))
+                    stem, width = band(y+round(3*dpr))
+                    self.assertAlmostEqual(arm, stem, delta=.15)
+                    self.assertAlmostEqual(area / (2 * math.sqrt(2)), width, delta=.18)
+                    self.assertAlmostEqual(width, 1.5*dpr, delta=.15)
+                    for j in range(y-round(2*dpr), y+round(3*dpr)):
+                        self.assertAlmostEqual(band(j)[0], stem, delta=.15)
+            finally:
+                scene.close()
+
     def test_quarter_circle_and_centred_tip(self):
         if os.environ.get("CASA_BRANCH_SCALE") or os.environ.get("CASA_COLLAUDO") == "1":
             self.check_scene()

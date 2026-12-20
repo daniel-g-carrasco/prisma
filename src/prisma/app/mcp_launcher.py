@@ -58,11 +58,11 @@ def clipboard_text() -> str:
 
 def find_code(variable: str = "", text: str | None = None) -> str:
     """The session code from the variable, else from the clipboard (or `text`); "" when there is none."""
-    for source in (os.environ.get(variable, "") if variable else "", clipboard_text() if text is None else text):
-        found = CODE.search(source or "")
-        if found:
-            return found.group(1)
-    return ""
+    if variable and (found := CODE.search(os.environ.get(variable, ""))):
+        return found.group(1)
+    found = CODE.search(clipboard_text() if text is None else text)
+    return found.group(1) if found else ""
+
 
 
 def read_launch(folder: Path) -> dict:

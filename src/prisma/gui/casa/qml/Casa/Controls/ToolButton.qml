@@ -14,7 +14,7 @@ Button {
         : Math.ceil((word.implicitWidth + symbol.width + Theme.bar.WORD_GAP + Theme.bar.PAD) / Theme.bar.STEP.beside) * Theme.bar.STEP.beside
     implicitHeight: compact ? ControlMetrics.viewButton : mode === "under" ? symbol.height + word.implicitHeight + Theme.bar.PAD : Theme.bar.HEIGHT
     contentItem: Item {
-        Icon { id: symbol; name: root.iconName; width: root.compact ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
+        Icon { id: symbol; name: root.iconName; centerInk: root.compact || root.mode === "icons"; width: root.compact ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
             // QToolButton fixes the under-icon top and uses integral icon boxes.
             x: !root.compact && root.mode === "beside" ? 2 : (parent.width-width)/2
             // the kit's soft stroke (Icon's own colour, docs/30-icone.md), also when the button is on or pressed

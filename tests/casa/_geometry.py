@@ -1,31 +1,122 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Measure a settled Quick window. All comparisons are in device pixels."""
+import itertools
 import math
 import time
 from collections import defaultdict
 
-from PySide6.QtCore import QPointF
+import _setup
 from PySide6.QtGui import QFontMetricsF, QGuiApplication
 
+from ._bar_geometry import (
+    ancestors,
+    bounds,
+    card_name,
+    head_margins,
+    head_records,  # noqa: F401 - the hosts read the bars here (Quotario)
+    visible,
+)
 from ._surface_probe import class_name
-
-
-def visible(item):
-    if item.isVisible():
-        yield item
-        for child in item.childItems():
-            yield from visible(child)
-
-
-def bounds(item):
-    point = item.mapToScene(QPointF())
-    return point.x(), point.y(), point.x() + item.width(), point.y() + item.height()
 
 
 def margins(frame, inner):
     a, b, c, d = frame
     x, y, right, bottom = inner
     return x - a, y - b, c - right, d - bottom
+
+
+def center_y(item):
+    _, top, _, bottom = bounds(item)
+    return (top + bottom) / 2
+
+
+def baseline_y(item):
+    return bounds(item)[1] + item.property('baselineOffset')
+
+
+def row_records(window):
+    """Measure live boxes of single-line strips in the kit and hosts."""
+    ratio = window.devicePixelRatio()
+    records = []
+
+    def record(name, item, actual, expected):
+        actual = [round(value * ratio, 3) for value in actual]
+        expected = [round(value * ratio, 3) for value in expected]
+        records.append({'kind': 'row', 'name': name, 'actual': actual, 'expected': expected,
+                            'box': [round(value * ratio) for value in bounds(item)],
+                            'ok': all(abs(value - target) <= .5 for value, target in zip(actual, expected, strict=True))})
+
+    design = _setup.shared('gui.casa.style.design')
+    rows = {'exportPreviewBar', 'cardToolsRow', 'statusButtons', 'statusNoticeButtons'}
+    for item in visible(window.contentItem()):
+        name = item.objectName()
+        if name == 'cardSeam':
+            card = item.parentItem()
+            if card.property('bare') or not card.width():
+                continue
+            head = card.property('headRow').parentItem()
+            if head.height():
+                left, _, right, _ = margins(bounds(card), bounds(head))
+                record('cardHead.margins', head, [left, right], [card.property('headInset')] * 2)
+        elif name.startswith('phaseTitle_'):
+            strip = item.parentItem().childItems()[0]
+            group = item.parentItem().parentItem()
+            buttons = [loader.childItems()[0] for loader in strip.childItems()
+                       if loader.isVisible() and loader.childItems()
+                       and loader.childItems()[0].objectName().startswith('tool_')]
+            if not buttons:
+                continue
+            phase = next(parent for parent in ancestors(group) if parent.property('buttonHeight') is not None)
+            strip_top = bounds(strip)[1]
+            columns = {}
+            for button in buttons:
+                x, top, right, bottom = bounds(button)
+                slot = button.parentItem().property('slot').toVariant()
+                tall = slot['tall'] or button.property('mode') != 'small'
+                height = strip.height() if tall else phase.property('buttonHeight')
+                center = strip_top + slot['y'] + height / 2
+                record(button.objectName() + '.slot', button, [bottom - top, center_y(button)], [height, center])
+                # Split buttons reserve the arrow lane for the entire column.
+                columns[x] = max(right, columns.get(x, right))
+            positions = sorted(columns)
+            if len(positions) > 1:
+                record(name + '.gaps', group, [b - columns[a] for a, b in itertools.pairwise(positions)],
+                       [design.Bar.GAP] * (len(positions) - 1))
+        if name not in rows or not item.width() or not item.height():
+            continue
+        row = item
+        children = sorted((item for item in row.childItems()
+                           if item.isVisible() and item.width() > 0 and item.height() > 0), key=lambda item: bounds(item)[0])
+        if not children:
+            continue
+        record(name + '.centers', row, [center_y(item) for item in children], [center_y(row)] * len(children))
+        if len(children) > 1:
+            record(name + '.gaps', row,
+                   [bounds(right)[0] - bounds(left)[2] for left, right in itertools.pairwise(children)],
+                   [row.property('spacing')] * (len(children) - 1))
+        peers = defaultdict(list)
+        for item in children:
+            peers[class_name(item).split('_')[0]].append(item.height())
+        for control, heights in peers.items():
+            if len(heights) > 1:
+                record(name + '.' + control + '.heights', row, heights, [heights[0]] * len(heights))
+        if name != 'exportPreviewBar':
+            continue
+        host = row.parentItem()
+        if host.objectName() == 'cardToolsRow' and not host.width():
+            continue
+        record(name + '.heights', row, [item.height() for item in children], [row.height()] * len(children))
+        texts = [item for item in children if not item.inherits('QQuickAbstractButton')]
+        record(name + '.baselines', row, [baseline_y(item) for item in texts], [baseline_y(texts[0])] * len(texts))
+        card = next((item for item in ancestors(row) if item.property('headRow') is not None), None)
+        if card is None:
+            continue
+        title = card.property('headRow').childItems()[0]
+        if title.isVisible() and abs(center_y(title) - center_y(row)) < row.height():
+            record(name + '.title', row, [center_y(row), baseline_y(texts[0])], [center_y(title), baseline_y(title)])
+            record(name + '.margins', row, [bounds(card)[2] - bounds(children[-1])[2]],
+                   [bounds(title)[0] - bounds(card)[0]])
+    return records
 
 
 def ink(image):
@@ -38,17 +129,11 @@ def ink(image):
     return (min(xs) + max(xs) + 1) / 2, (min(ys) + max(ys) + 1) / 2
 
 
-def ancestors(item):
-    while item:
-        yield item
-        item = item.property('parent')
-
-
 def measure(window, design):
     dpr = window.devicePixelRatio()
     items = list(visible(window.contentItem()))
     named = {i.objectName(): i for i in items if i.objectName() and i.opacity() > 0}
-    records = []
+    records = row_records(window)
     inset = design.Layout.PAD
     counts = defaultdict(int)
 
@@ -101,25 +186,17 @@ def measure(window, design):
         card = seam.property('parent')
         if card.property('bare') or not card.width():
             continue
-        name = next((i.objectName() for i in ancestors(card) if i.objectName() and not i.objectName().startswith('surface')), 'card')
+        name = card_name(card)
         x, y, right, bottom = bounds(card)
-        head = card.property('headRow').property('parent')
-        stack = next(i for i in card.childItems() if class_name(i).startswith('QQuickColumn'))
         body = card.property('bodyItem')
-        if head.height() or stack.height():
-            first = head if head.height() else stack
-            last = stack if stack.height() else head
-            limit = bounds(seam)[1] if card.property('flush') else bounds(body)[1]
-            left, top, end, _ = bounds(first)
-            # Inline tools can extend above the title. Measure the title's text
-            # origin in that case, keeping the hit area inside the card.
-            title = card.property('headRow').childItems()[0]
-            if first is head and title.isVisible() and title.property('topPadding'):
-                assert top >= y, f'{name}: header outside the card'
-                top = bounds(title)[1] + title.property('topPadding')
-            check('header', name, (x, y, right, limit), (left, top, end, bounds(last)[3]))
+        for kind, actual, expected in head_margins(card, design):
+            record(kind, name, actual, expected, bounds(card))
         if not card.property('flush'):
-            check('card', name, (x, bounds(head)[3] if head.height() else y, right, bottom), bounds(body))
+            pad = card.property('bodyMargin')
+            pad = pad if pad >= 0 else inset
+            # its sides and foot: above it, the head's bars say how far it stands (head_margins)
+            left, _top, end, under = margins((x, y, right, bottom), bounds(body))
+            record('card', name, [left, end, under], [pad] * 3, bounds(card))
 
     for item in items:
         if class_name(item).startswith('Tabs'):
@@ -199,7 +276,10 @@ def measure(window, design):
         # Grab the rendered image, including its device-pixel alignment in the scene.
         # Grabbing the outer Item would clip its snapped right/bottom pixels at 1x.
         image_item = next((i for i in icon.childItems() if i.inherits('QQuickImage') and not i.property('source').isEmpty()), icon)
-        px, py = (math.floor(v * dpr + .5) / dpr for v in bounds(image_item)[:2])
+        # A quarter turn maps (0, 0) to a different corner. Measure
+        # from the top left of the painted rectangle in scene coordinates.
+        rect = image_item.mapRectToScene(image_item.boundingRect())
+        px, py = (math.floor(v * dpr + .5) / dpr for v in (rect.x(), rect.y()))
         grab = image_item.grabToImage()
         if not grab:
             raise AssertionError(name)

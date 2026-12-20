@@ -41,8 +41,8 @@ msgstr "Trascina un anello o scegli X, Y o Z e trascina in orizzontale. Tieni pr
 msgid "Properties"
 msgstr "Proprietà"
 
-msgid "Select an object in the 3D view"
-msgstr "Seleziona un oggetto nella vista 3D"
+msgid "Name, floor, class, type or ID"
+msgstr "Nome, piano, classe, tipo o ID"
 
 msgid "Install the current shared IFC wheel to open models. See Contributing."
 msgstr "Installa la versione corrente del motore IFC condiviso per aprire i modelli. Vedi Contributing."
@@ -121,3 +121,759 @@ msgstr "Solo orienta"
 
 msgid "Place at point"
 msgstr "Appoggia al punto"
+
+msgid "Models"
+msgstr "Modelli"
+
+msgid "Show"
+msgstr "Mostra"
+
+msgid "Hide"
+msgstr "Nascondi"
+
+msgid "Show all"
+msgstr "Mostra tutto"
+
+msgid "Isolate"
+msgstr "Isola"
+
+msgid "No building"
+msgstr "Senza edificio"
+
+msgid "No storey"
+msgstr "Senza piano"
+
+msgid "No type"
+msgstr "Senza tipo"
+
+msgid "Building"
+msgstr "Edificio"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Property"
+msgstr "Proprietà"
+
+msgid "Value"
+msgstr "Valore"
+
+msgid "Source"
+msgstr "Provenienza"
+
+msgid "Measure"
+msgstr "Misura"
+
+msgid "Point"
+msgstr "Punto"
+
+msgid "Distance"
+msgstr "Distanza"
+
+msgid "Elevation"
+msgstr "Quota"
+
+msgid "Angle"
+msgstr "Angolo"
+
+msgid "Area"
+msgstr "Area"
+
+msgid "Finish"
+msgstr "Termina"
+
+msgid "Clear"
+msgstr "Svuota"
+
+msgid "Invalid polygon"
+msgstr "Poligono non valido"
+
+msgid "Save view…"
+msgstr "Salva vista…"
+
+msgid "Open view…"
+msgstr "Apri vista…"
+
+msgid "IFC views (*.ifcview)"
+msgstr "Viste IFC (*.ifcview)"
+
+msgid "Help"
+msgstr "Aiuto"
+
+msgid "Missing, changed or unmatched IFC models"
+msgstr "Modelli IFC mancanti, modificati o non corrispondenti"
+
+msgid "View already exists"
+msgstr "Vista già esistente"
+
+msgid "View not saved"
+msgstr "Vista non salvata"
+
+msgid "Invalid or unreadable view"
+msgstr "Vista non valida o illeggibile"
+
+msgid "Compare revisions"
+msgstr "Confronto revisioni"
+
+msgid "Previous"
+msgstr "Precedente"
+
+msgid "Current"
+msgstr "Attuale"
+
+msgid "Compare"
+msgstr "Confronta"
+
+msgid "Export CSV…"
+msgstr "Esporta CSV…"
+
+msgid "CSV files (*.csv)"
+msgstr "File CSV (*.csv)"
+
+msgid "Filter"
+msgstr "Filtra"
+
+msgid "Change"
+msgstr "Variazione"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Details"
+msgstr "Dettagli"
+
+msgid "Added"
+msgstr "Aggiunti"
+
+msgid "Removed"
+msgstr "Rimossi"
+
+msgid "Moved"
+msgstr "Spostati"
+
+msgid "Geometry"
+msgstr "Geometria"
+
+msgid "Uncertain"
+msgstr "Abbinamenti dubbi"
+
+msgid "All"
+msgstr "Tutti"
+
+msgid "Incomplete geometry · {models}"
+msgstr "Geometria incompleta · {models}"
+
+msgid "Incomplete geometry"
+msgstr "Geometria incompleta"
+
+msgid "Omitted products"
+msgstr "Prodotti omessi"
+
+msgid "Common offset XYZ (m)"
+msgstr "Traslazione comune XYZ (m)"
+
+msgid "No changes"
+msgstr "Nessuna variazione"
+
+msgid "Duplicate GlobalId"
+msgstr "GlobalId duplicato"
+
+msgid "Missing GlobalId"
+msgstr "GlobalId assente"
+
+msgid "Previous file"
+msgstr "File precedente"
+
+msgid "Current file"
+msgstr "File attuale"
+
+msgid "File already exists"
+msgstr "File già esistente"
+
+msgid "CSV not saved"
+msgstr "CSV non salvato"
+
+msgid "Comparing revisions"
+msgstr "Confronto revisioni"
+
+msgid "Could not compare IFC revisions"
+msgstr "Confronto IFC non riuscito"
+
+msgid "BCF issues"
+msgstr "Segnalazioni BCF"
+
+msgid "Import…"
+msgstr "Importa…"
+
+msgid "Export…"
+msgstr "Esporta…"
+
+msgid "BCF 2.1 (*.bcfzip *.bcf *.bcfv2.1 *.BCFZIP *.BCF)"
+msgstr "BCF 2.1 (*.bcfzip *.bcf *.bcfv2.1 *.BCFZIP *.BCF)"
+
+msgid "Author (Prisma)"
+msgstr "Autore (Prisma)"
+
+msgid "New topic"
+msgstr "Nuovo tema"
+
+msgid "Capture view"
+msgstr "Acquisisci vista"
+
+msgid "Show viewpoint"
+msgstr "Mostra vista"
+
+msgid "Comment"
+msgstr "Commento"
+
+msgid "Reply"
+msgstr "Rispondi"
+
+msgid "The clipping planes cannot form a box. Kept in BCF, omitted in the scene."
+msgstr "I piani di taglio non formano una scatola. Restano nel BCF, ma la vista si apre senza sezione."
+
+msgid "Some components have missing or ambiguous GlobalIds."
+msgstr "Alcuni GlobalId sono assenti o ambigui."
+
+msgid "Only the first matching component is highlighted."
+msgstr "È evidenziato solo il primo componente trovato."
+
+msgid "Some additional data, annotations or attachments are omitted."
+msgstr "Alcuni dati aggiuntivi, annotazioni o allegati sono omessi."
+
+msgid "View identifiers differ. The topic reference takes precedence."
+msgstr "Identificativi della vista diversi. Vale il riferimento del tema."
+
+msgid "Measurements are visible only in the snapshot."
+msgstr "Le misure sono visibili solo nell’immagine."
+
+msgid "Check the text and remove local paths."
+msgstr "Controlla il testo e rimuovi i percorsi locali."
+
+msgid "Could not capture the viewpoint."
+msgstr "Impossibile acquisire la vista."
+
+msgid "Check the view and remove local paths from the text."
+msgstr "Controlla la vista e rimuovi i percorsi locali dal testo."
+
+msgid "Could not restore the viewpoint."
+msgstr "Impossibile ripristinare la vista."
+
+msgid "Choose a BCF file."
+msgstr "Scegli un file BCF."
+
+msgid "BCF exported with warnings. Review the topics."
+msgstr "BCF esportato con avvisi. Controlla i temi."
+
+msgid "BCF imported with warnings. Review the topics."
+msgstr "BCF importato con avvisi. Controlla i temi."
+
+msgid "Topics already open were skipped."
+msgstr "I temi già aperti sono stati ignorati."
+
+msgid "Invalid or unreadable BCF 2.1 archive."
+msgstr "Archivio BCF 2.1 non valido o illeggibile."
+
+msgid "BCF not saved"
+msgstr "BCF non salvato"
+
+msgid "Exporting BCF"
+msgstr "Esportazione BCF"
+
+msgid "Importing BCF"
+msgstr "Importazione BCF"
+
+msgid "Profile"
+msgstr "Profilo"
+
+msgid "Name and title"
+msgstr "Nome e titolo"
+
+msgid "Firm"
+msgstr "Studio"
+
+msgid "Professional register"
+msgstr "Albo professionale"
+
+msgid "Address"
+msgstr "Indirizzo"
+
+msgid "Phone"
+msgstr "Telefono"
+
+msgid "Email"
+msgstr "Email"
+
+msgid "Website"
+msgstr "Sito web"
+
+msgid "Colour"
+msgstr "Colore"
+
+msgid "Logo"
+msgstr "Logo"
+
+msgid "Add profile"
+msgstr "Aggiungi profilo"
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Choose…"
+msgstr "Scegli…"
+
+msgid "Nobody"
+msgstr "Nessuno"
+
+msgid "Default ({name})"
+msgstr "Predefinito ({name})"
+
+msgid "Default profile"
+msgstr "Profilo predefinito"
+
+msgid "Images (*.png *.jpg *.jpeg *.gif *.webp *.svg)"
+msgstr "Immagini (*.png *.jpg *.jpeg *.gif *.webp *.svg)"
+
+msgid "No logo"
+msgstr "Nessun logo"
+
+msgid "Profile {number}"
+msgstr "Profilo {number}"
+
+msgid "Choose a unique profile name."
+msgstr "Scegli un nome di profilo univoco."
+
+msgid "Choose a profile."
+msgstr "Scegli un profilo."
+
+msgid "Use six hexadecimal digits."
+msgstr "Usa sei cifre esadecimali."
+
+msgid "Cannot use {file} as a logo."
+msgstr "Impossibile usare {file} come logo."
+
+msgid "Paper"
+msgstr "Formato"
+
+msgid "Orientation"
+msgstr "Orientamento"
+
+msgid "Landscape"
+msgstr "Orizzontale"
+
+msgid "Portrait"
+msgstr "Verticale"
+
+msgid "Signed by"
+msgstr "Firmatario"
+
+msgid "Profiles…"
+msgstr "Profili…"
+
+msgid "Page"
+msgstr "Pagina"
+
+msgid "Signature"
+msgstr "Firma"
+
+msgid "IFC view"
+msgstr "Vista IFC"
+
+msgid "Scale"
+msgstr "Scala"
+
+msgid "Raster view, not vector geometry. Print at 100%. Scale applies in the projection plane only."
+msgstr "Vista raster senza geometria vettoriale. Stampa al 100%. La scala vale solo sul piano di proiezione."
+
+msgid "Vector table of the selected object and its properties."
+msgstr "Tabella vettoriale dell’oggetto selezionato e delle sue proprietà."
+
+msgid "Measurements"
+msgstr "Misure"
+
+msgid "Vector table of all completed measurements, including those outside the section."
+msgstr "Tabella vettoriale di tutte le misure concluse, anche fuori sezione."
+
+msgid "No."
+msgstr "N."
+
+msgid "Measurement"
+msgstr "Misura"
+
+msgid "Unit"
+msgstr "Unità"
+
+msgid "Reference"
+msgstr "Riferimento"
+
+msgid "Print settings could not be saved."
+msgstr "Impossibile salvare le impostazioni di stampa."
+
+msgid "Not to scale"
+msgstr "Fuori scala"
+
+msgid "Finish the current operation before exporting."
+msgstr "Termina l’operazione in corso prima di esportare."
+
+msgid "Page {n} of {total}"
+msgstr "Pagina {n} di {total}"
+
+msgid "Orthographic · 1:{scale}"
+msgstr "Ortogonale · 1:{scale}"
+
+msgid "Perspective · not to scale"
+msgstr "Prospettiva · fuori scala"
+
+msgid "Section · raster"
+msgstr "Sezione · raster"
+
+msgid "IFC view · raster"
+msgstr "Vista IFC · raster"
+
+msgid "Print at 100%"
+msgstr "Stampa al 100%"
+
+msgid "Select an object first."
+msgstr "Seleziona prima un oggetto."
+
+msgid "No measurements yet."
+msgstr "Nessuna misura conclusa."
+
+msgid "Check the file extension."
+msgstr "Controlla l’estensione del file."
+
+msgid "Export failed."
+msgstr "Esportazione non riuscita."
+
+msgid "Use Export PDF to save a file."
+msgstr "Per salvare un file usa l’esportazione PDF."
+
+msgid "Printing failed."
+msgstr "Stampa non riuscita."
+
+msgid "Export"
+msgstr "Esporta"
+
+msgid "Back to model"
+msgstr "Torna al modello"
+
+msgid "Print…"
+msgstr "Stampa…"
+
+msgid "Raster PDF…"
+msgstr "PDF raster…"
+
+msgid "Vector PDF…"
+msgstr "PDF vettoriale…"
+
+msgid "View PNG…"
+msgstr "PNG della vista…"
+
+msgid "PDF files (*.pdf)"
+msgstr "File PDF (*.pdf)"
+
+msgid "PNG images (*.png)"
+msgstr "Immagini PNG (*.png)"
+
+msgid "Print settings"
+msgstr "Impostazioni di stampa"
+
+msgid "Done"
+msgstr "Fine"
+
+msgid "Reset"
+msgstr "Ripristina"
+
+msgid "Document"
+msgstr "Documento"
+
+msgid "Go to page"
+msgstr "Vai alla pagina"
+
+msgid "Zoom in"
+msgstr "Ingrandisci"
+
+msgid "Zoom out"
+msgstr "Riduci"
+
+msgid "No pages to show"
+msgstr "Nessuna pagina da mostrare"
+
+msgid "Print preview"
+msgstr "Anteprima di stampa"
+
+msgid "Choose the paper size and orientation shown in the preview."
+msgstr "Scegli il formato e l’orientamento mostrati in anteprima."
+
+msgid "Invalid view scale."
+msgstr "Scala della vista non valida."
+
+msgid "The view does not fit. Choose Auto or a larger denominator."
+msgstr "La vista non entra nel foglio. Scegli Auto o un denominatore maggiore."
+
+msgid "Page count changed. Refresh the preview."
+msgstr "Il numero di pagine è cambiato. Aggiorna l’anteprima."
+
+msgid "Exporting PDF"
+msgstr "Esportazione PDF"
+
+msgid "Layout"
+msgstr "Impaginazione"
+
+msgid "GitHub answered {code}"
+msgstr "GitHub ha risposto con il codice {code}"
+
+msgid "cancelled"
+msgstr "annullato"
+
+msgid "download failed ({code})"
+msgstr "download non riuscito ({code})"
+
+msgid "the file downloaded does not match the release: not started"
+msgstr "il file scaricato non corrisponde alla versione pubblicata. Avvio bloccato"
+
+msgid "the installer is not signed by the project: not started"
+msgstr "la firma del programma di installazione non è valida. Avvio bloccato"
+
+msgid "the release gives no checksum for the installer: not downloaded"
+msgstr "manca l’impronta del programma di installazione. Download bloccato"
+
+msgid "the release gives no signature for the installer: not downloaded"
+msgstr "manca la firma del programma di installazione. Download bloccato"
+
+msgid "unexpected answer from GitHub"
+msgstr "risposta inattesa da GitHub"
+
+msgid "Open the matching IFC models to restore this view."
+msgstr "Apri i modelli IFC corrispondenti per ripristinare questa vista."
+
+msgid "Check for updates"
+msgstr "Controlla aggiornamenti"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Update Prisma from your software centre."
+msgstr "Aggiorna Prisma dal centro software."
+
+msgid "Downloading and verifying…"
+msgstr "Scaricamento e verifica…"
+
+msgid "Checking…"
+msgstr "Verifica…"
+
+msgid "Update failed. {reason}"
+msgstr "Aggiornamento non riuscito. {reason}"
+
+msgid "Up to date"
+msgstr "Prisma è aggiornato"
+
+msgid "Prisma {version} is available"
+msgstr "È disponibile Prisma {version}"
+
+msgid "Download signed update"
+msgstr "Scarica aggiornamento firmato"
+
+msgid "View releases"
+msgstr "Vedi versioni"
+
+msgid "Update verified. Save views and export issues before restarting."
+msgstr "Aggiornamento verificato. Salva le viste ed esporta le segnalazioni prima del riavvio."
+
+msgid "Install and restart"
+msgstr "Installa e riavvia"
+
+msgid "The client cannot be identified. Even read-only access shares model names, identifiers, properties and quantities."
+msgstr "Il client non è identificabile. Anche in sola lettura riceve nomi dei modelli, identificativi, proprietà e quantità."
+
+msgid "Find"
+msgstr "Cerca"
+
+msgid "Go to Home"
+msgstr "Vista iniziale"
+
+msgid "Set this view as Home"
+msgstr "Imposta come vista iniziale"
+
+msgid "Parallel projection"
+msgstr "Proiezione parallela"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Keyboard shortcuts"
+msgstr "Scorciatoie da tastiera"
+
+msgid "About"
+msgstr "Informazioni"
+
+msgid "View"
+msgstr "Vista"
+
+msgid "Review"
+msgstr "Revisione"
+
+msgid "Save view"
+msgstr "Salva vista"
+
+msgid "Open view"
+msgstr "Apri vista"
+
+msgid "Box"
+msgstr "Riquadro"
+
+msgid "Restore layout"
+msgstr "Ripristina disposizione"
+
+msgid "IFC models are read-only."
+msgstr "I modelli IFC sono in sola lettura."
+
+msgid "Settings could not be saved."
+msgstr "Impossibile salvare le impostazioni."
+
+msgid "IFC viewer"
+msgstr "Visualizzatore IFC"
+
+msgid "File"
+msgstr "File"
+
+msgid "Section"
+msgstr "Sezione"
+
+msgid "Tools"
+msgstr "Strumenti"
+
+msgid "Output"
+msgstr "Uscita"
+
+msgid "Open a model first."
+msgstr "Apri prima un modello."
+
+msgid "North: the white tip. Click to look North"
+msgstr "La punta bianca indica il nord. Fai clic per guardare a nord"
+
+msgid "Looking North: the white tip"
+msgstr "Vista verso nord, indicato dalla punta bianca"
+
+msgid "No measurements"
+msgstr "Nessuna misura"
+
+msgid "No changes to show"
+msgstr "Nessuna modifica da mostrare"
+
+msgid "Choose the previous and current models."
+msgstr "Scegli il modello precedente e quello attuale."
+
+msgid "Remove a model from the view"
+msgstr "Rimuovi un modello dalla vista"
+
+msgid "Top"
+msgstr "Alto"
+
+msgid "Bottom"
+msgstr "Basso"
+
+msgid "N"
+msgstr "N"
+
+msgid "S"
+msgstr "S"
+
+msgid "E"
+msgstr "E"
+
+msgid "W"
+msgstr "O"
+
+msgid "Object"
+msgstr "Oggetto"
+
+msgid "Select an object to inspect it."
+msgstr "Seleziona un oggetto per esaminarlo."
+
+msgid "Objects"
+msgstr "Oggetti"
+
+msgid "Structure"
+msgstr "Struttura"
+
+msgid "Classes"
+msgstr "Classi"
+
+msgid "Visible"
+msgstr "Visibili"
+
+msgid "Hidden"
+msgstr "Nascosti"
+
+msgid "Results"
+msgstr "Risultati"
+
+msgid "No matching objects"
+msgstr "Nessun oggetto trovato"
+
+msgid "Partly visible. Show the whole group"
+msgstr "Visibilità parziale. Mostra il gruppo"
+
+msgid "Ctrl+click to isolate"
+msgstr "Ctrl+clic per isolare"
+
+msgid "Select an object for details"
+msgstr "Scegli un oggetto per i dettagli"
+
+msgid "Hide the same class"
+msgstr "Nascondi la stessa classe"
+
+msgid "Hide the same type"
+msgstr "Nascondi lo stesso tipo"
+
+msgid "Isolate the same class"
+msgstr "Isola la stessa classe"
+
+msgid "Isolate the same type"
+msgstr "Isola lo stesso tipo"
+
+msgid "Undo visibility change"
+msgstr "Annulla modifica visibilità"
+
+msgid "Redo visibility change"
+msgstr "Ripeti modifica visibilità"
+
+msgid "Selected"
+msgstr "Selezionati"
+
+msgid "Look at section"
+msgstr "Guarda la sezione"
+
+msgid "Return to previous view"
+msgstr "Torna alla vista precedente"
+
+msgid "3D navigation"
+msgstr "Navigazione 3D"
+
+msgid "Navigation style"
+msgstr "Stile di navigazione"
+
+msgid "Orbit"
+msgstr "Orbita"
+
+msgid "Keep vertical"
+msgstr "Mantieni la verticale"
+
+msgid "Free orbit"
+msgstr "Orbita libera"
+
+msgid "Centre of the orbit"
+msgstr "Centro dell’orbita"
+
+msgid "Under the pointer"
+msgstr "Sotto il puntatore"
+
+msgid "Selection"
+msgstr "Selezione"
+
+msgid "Centre of the view"
+msgstr "Centro della vista"
+
+msgid "Show the pivot on hover"
+msgstr "Mostra il perno al passaggio"

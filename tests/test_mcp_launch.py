@@ -109,8 +109,10 @@ class Launcher(unittest.TestCase):
             self.assertEqual(launcher.read_launch(path.parent)["command"], ["python", "-m", "notes"])
 
     def test_the_code_from_the_variable_then_the_text(self):
-        with mock.patch.dict(os.environ, {"NOTES_MCP_CODE": "--window " + CODE}):
-            self.assertEqual(launcher.find_code("NOTES_MCP_CODE", text=""), CODE)
+        with (mock.patch.dict(os.environ, {"NOTES_MCP_CODE": "--window " + CODE}),
+              mock.patch.object(launcher, "clipboard_text") as clipboard):
+            self.assertEqual(launcher.find_code("NOTES_MCP_CODE"), CODE)
+            clipboard.assert_not_called()
         self.assertEqual(launcher.find_code("", text="--mcp --window " + CODE.upper().lower()), CODE)
         self.assertEqual(launcher.find_code("", text="nothing here " + "0" * 47), "")
 

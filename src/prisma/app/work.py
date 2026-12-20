@@ -50,6 +50,7 @@ class _Job:
     rss: dict = field(default_factory=dict)
     eta: Eta = field(default_factory=Eta)
     settle_until: float = 0.0
+    deadline: float | None = None
 
 
 def size_text(n: int) -> str:
@@ -88,9 +89,12 @@ class Center:
     # taking jobs
 
     def submit(self, kind=None, request=None, *, build=None, slot=None, on_partial=None, on_done=None,
-               on_failed=None, settle=False, name=None, topics=(), on_event=None, function=None, arguments=None) -> Handle:
+               on_failed=None, settle=False, name=None, topics=(), on_event=None, function=None, arguments=None,
+               memory=None, timeout=None) -> Handle:
         """A job of `kind` on `request` (picklable and small: the project's photo, session.photo(), and the
-        options). build(): called on the owner's thread at each restart, gives the new request, and must be cheap.
+        options). For a standalone function, memory limits the process tree in bytes. timeout limits total
+        elapsed seconds, including any restarts. The owner enforces the deadline on its next pump.
+        build(): called on the owner's thread at each restart, gives the new request, and must be cheap.
         slot (kind.name by default): a new job in a slot takes the place of the one there. on_partial(key, data),
         on_done(result, stale) and on_failed(kind, message) are called on the owner's thread; the result of a job of
         more processes is the list of their results, in the order of their shares. `settle`: the job starts after
@@ -106,8 +110,15 @@ class Center:
             if request is not None:
                 raise TypeError("Job arguments given twice")
             request = arguments
+        if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+            raise ValueError("A timeout must be a positive finite number of seconds")
         if not isinstance(kind, Kind):
-            return self._standalone(kind, () if request is None else request, name, slot, build, topics, settle, on_event)
+            if memory is not None and (type(memory) is not int or memory <= 0):
+                raise ValueError("A memory quota must be a positive byte count")
+            return self._standalone(kind, () if request is None else request, name, slot, build, topics, settle,
+                                    on_event, memory, timeout)
+        if memory is not None:
+            raise ValueError("Set the memory quota on the job kind")
         with self._timed(f"submit:{kind.name}"):
             slot = slot or kind.name
             old = self._slots.get(slot)
@@ -119,6 +130,9 @@ class Center:
             self._handles[handle.id] = handle
             job = self._jobs[handle.id] = _Job(request, build, slot, on_partial, on_done, on_failed)
             self._slots[slot] = handle
+            if timeout is not None:
+                job.deadline = handle.since + timeout
+                self.alarm.at(timeout, self._wake)
             if settle:
                 handle.state = "settling"
                 job.settle_until = self.clock() + kind.settle
@@ -133,18 +147,18 @@ class Center:
             self._touch()
         return handle
 
-    def _standalone(self, function, arguments, name, slot, build, topics, settle, on_event):
+    def _standalone(self, function, arguments, name, slot, build, topics, settle, on_event, memory, timeout):
         """Keep the original submit(function, args, name=...) entry on the same center."""
         if not name or function.__qualname__ != function.__name__ or function.__name__ == '<lambda>':
             raise ValueError('A named job needs an importable module-level function')
         if not math.isfinite(settle) or settle < 0:
             raise ValueError('Settle must be a finite, non-negative delay')
-        kind = Kind(name, name, call.__module__ + ':call', memory=0, low_priority=False, topics=tuple(topics),
+        kind = Kind(name, name, call.__module__ + ':call', memory=memory or 0, low_priority=False, topics=tuple(topics),
                     settle=settle, on_change='restart' if build else 'discard')
         def request(values):
             return function.__module__, function.__name__, tuple(values)
         emit = on_event or (lambda event: None)
-        handle = self.submit(kind, request(arguments), slot=slot, settle=bool(build or settle),
+        handle = self.submit(kind, request(arguments), slot=slot, settle=bool(build or settle), timeout=timeout,
                              build=(lambda: request(build())) if build else None,
                              on_partial=lambda key, data: emit({"kind": 'partial', "key": key, "data": data}),
                              on_done=lambda result, stale: emit({"kind": 'completed', "result": result}),
@@ -521,7 +535,15 @@ class Center:
         process kept warm) whose process is still at work (its run of before stopping, or another kind at home in
         it: the layout and the checks) waits for it, instead of starting a cold one without what it kept."""
         now = self.clock()
-        for handle in [h for h in self._handles.values() if h.state == "settling"]:
+        for handle in list(self._handles.values()):
+            if not handle.active:
+                continue
+            deadline = self._jobs[handle.id].deadline
+            if deadline is not None and now >= deadline:
+                self._fail(handle, _("{title} ended unexpectedly."), "Job deadline exceeded")
+                continue
+            if handle.state != "settling":
+                continue
             job = self._jobs[handle.id]
             if now < job.settle_until:
                 continue

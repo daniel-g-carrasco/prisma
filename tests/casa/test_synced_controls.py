@@ -141,9 +141,10 @@ Item { width: 400; height: 300
             split = root.findChild(QObject, 'split')
             command = split.findChild(QObject, 'splitCommand')
             arrow = split.findChild(QObject, 'splitArrow')
-            self.assertEqual(split.height(), 27)
-            self.assertEqual(command.width(), 27)
-            self.assertEqual(arrow.width(), 16)
+            design = _setup.shared('gui.casa.style.design')
+            self.assertEqual(split.height(), design.Size.CONTROL)
+            self.assertEqual(command.width(), design.Size.CONTROL)
+            self.assertEqual(arrow.width(), design.Space.XL)
             self.assertEqual(command.width() + arrow.width(), split.width())
         finally:
             view.close()

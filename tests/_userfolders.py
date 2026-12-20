@@ -57,6 +57,7 @@ import atexit
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -127,7 +128,9 @@ def snapshot(folders) -> dict[str, tuple]:
     while stack:
         folder = stack.pop()
         try:
-            if not os.path.isdir(folder) or os.path.islink(folder):
+            info = os.lstat(folder)
+            if (not stat.S_ISDIR(info.st_mode)
+                    or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
                 continue
             out[folder] = ("dir",)
             with os.scandir(folder) as entries:

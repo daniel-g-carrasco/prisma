@@ -1,0 +1,59 @@
+{
+  "app-id": "io.github.daniel_g_carrasco.prisma",
+  "separate-locales": false,
+  "runtime": "org.kde.Platform",
+  "runtime-version": "6.11",
+  "sdk": "org.kde.Sdk",
+  "command": "prisma",
+  "finish-args": [
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=dri",
+    "--socket=cups"
+  ],
+  "modules": [
+    "krb5.yml",
+    "python3-qt612.json",
+    "python3-mcp.json",
+    "python3-meridiana-ifc.json",
+    {
+      "name": "prisma",
+      "buildsystem": "simple",
+      "build-commands": [
+        "python3 tools/compile_po.py --check",
+        "python3 tools/compile_po.py",
+        "python3 tools/make_style.py --check",
+        "mkdir -p /app/lib/prisma",
+        "cp -a src tools tests data po locale style build-aux impronte bin LICENSE pyproject.toml /app/lib/prisma/",
+        "install -Dm755 bin/prisma /app/bin/prisma",
+        "install -Dm644 data/io.github.daniel_g_carrasco.prisma.desktop /app/share/applications/io.github.daniel_g_carrasco.prisma.desktop",
+        "install -Dm644 data/io.github.daniel_g_carrasco.prisma.metainfo.xml /app/share/metainfo/io.github.daniel_g_carrasco.prisma.metainfo.xml",
+        "cp -a data/icons /app/share/",
+        "install -Dm644 LICENSE /app/share/licenses/prisma/LICENSE",
+        "desktop-file-validate /app/share/applications/io.github.daniel_g_carrasco.prisma.desktop",
+        "appstreamcli validate --no-net /app/share/metainfo/io.github.daniel_g_carrasco.prisma.metainfo.xml",
+        "install -Dm644 data/io.github.daniel_g_carrasco.prisma.xml /app/share/mime/packages/io.github.daniel_g_carrasco.prisma.xml",
+        "update-mime-database /app/share/mime",
+        "prisma --version",
+        "prisma --smoke-test"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "../..",
+          "skip": [
+            ".git",
+            ".venv",
+            "build",
+            "dist",
+            "build-dir",
+            "repo",
+            ".flatpak-builder",
+            "__pycache__"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -7,6 +7,13 @@ from pathlib import Path
 from .engine_version import VERSION as ENGINE_VERSION
 
 
+def job_limits():
+    """One budget per import, comparison or catalogue, including child processes."""
+    from prisma.core.compute import procmem
+
+    return {"memory": procmem.limit(), "timeout": 15 * 60}
+
+
 def engine_qml_path():
     try:
         engine = distribution("meridiana-ifc")
@@ -29,4 +36,4 @@ def Scene(*, ground=False):
 def open_model(path, publish=False, folder=None, *, context):
     from meridiana_ifc.viewer_mesh import open_model as load
 
-    return load(path, publish, folder, context=context)
+    return load(path, publish, folder, context=context, browse=True, motion_boxes=False)

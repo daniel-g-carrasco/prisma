@@ -134,15 +134,23 @@ class CellEditingTests(unittest.TestCase):
         finally:
             s.close()
 
-    def test_scrolling_the_edited_cell_away_commits_once(self):
+    def test_scrolling_keeps_the_draft_until_one_explicit_commit(self):
         s = TableScene(False, source=SOURCE)
         try:
-            self.open_cell(s, 1)
+            editor = self.open_cell(s, 1)
             self.type(s, 'wheel')
             cell = s.cell(4, 1)
             point = cell.mapToScene(cell.boundingRect().center()).toPoint()
             QTest.wheelEvent(s.window, point, QPoint(0, -360))
             wait()
+            self.assertGreater(s.root.property('view').property('contentY'), 0)
+            self.assertEqual(s.root.property('edits').toVariant(), [])
+            self.assertTrue(editor.property('visible') and editor.property('editing'))
+            self.assertEqual(editor.property('text'), 'wheel')
+            self.assertEqual(s.root.property('editKey'), 'e:3')
+            QTest.keyClick(s.window, Qt.Key.Key_Return)
+            wait()
+            self.assertFalse(editor.property('visible'))
             self.assertEqual(s.root.property('edits').toVariant(), [f'{KEYS[1]}=wheel'])
         finally:
             s.close()

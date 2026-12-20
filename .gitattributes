@@ -3,3 +3,5 @@
 *.ico binary
 *.md text eol=lf
 bin/prisma text eol=lf
+*.whl binary
+*.desktop text eol=lf

@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "group": "navigazione",
+  "upstream_version": "9b2caa3419d37af406def3b18356303bc2094b36",
+  "mappings": [
+    [
+      "extras/ifc/Navigation3D.qml",
+      "src/prisma/gui/qml/Navigation3D.qml"
+    ],
+    [
+      "extras/ifc/NavigationOptions.qml",
+      "src/prisma/gui/qml/NavigationOptions.qml"
+    ],
+    [
+      "extras/ifc/navigation_preferences.py",
+      "src/prisma/gui/navigation_preferences.py"
+    ]
+  ],
+  "replacements": [],
+  "files": [
+    {
+      "source": "extras/ifc/navigation_preferences.py",
+      "target": "src/prisma/gui/navigation_preferences.py",
+      "sha256": "e81ef95ffc0a6cbcbe58317c1b8d1e25625d680ccda90535f9b332ea219a12f4",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "extras/ifc/Navigation3D.qml",
+      "target": "src/prisma/gui/qml/Navigation3D.qml",
+      "sha256": "06509fec7f440dc01373114b7788dbac9820b3d60a36928295a3f634687c6808",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    },
+    {
+      "source": "extras/ifc/NavigationOptions.qml",
+      "target": "src/prisma/gui/qml/NavigationOptions.qml",
+      "sha256": "9536dc879127c00fc37acce1dcb07d9d6dbb54177c08a3a8fbd156fb95e675d6",
+      "baseline_version": "9b2caa3419d37af406def3b18356303bc2094b36"
+    }
+  ]
+}

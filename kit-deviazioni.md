@@ -1,5 +1,7 @@
 # Casa source provenance
 
+Il collegamento MCP richiede una copia intenzionale del codice e pulisce gli appunti alla revoca se contengono ancora la stessa riga.
+
 Source snapshot: `d9d62ec96c2f4b2008c03128fe70bc6a73e63245`.
 The reference blobs and the patches for Python and resources are in `tests/casa/source-snapshot.zip`.
 `kit-sources.json` records origins, fingerprints, licences and transformations.
@@ -8,13 +10,17 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/Card.qml -->
 ### Controls/Card.qml
 
+18/12/2026. Espone headInset.
+
+18/12/2026. Espone titleItem, le parole del titolo, su cui DockPanel posa la presa che porta la scheda.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Card.qml
 +++ Controls/Card.qml
 @@ -3 +3 @@
 -Rectangle {
 +Surface {
-@@ -5,18 +5,32 @@
+@@ -5,18 +5,34 @@
 -    property string title: ""
 -    // R528: false when something under the head says the title already (the tabs of the cards in a group)
 -    property bool titleShown: true
@@ -43,10 +49,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property alias helpName: face.helpName
 +    property alias helpAnchor: face.helpAnchor
 +    property alias headRow: face.headRow
++    property alias titleItem: face.titleItem
 +    property alias bare: face.bare
 +    property alias titleHeight: face.titleHeight
 +    property alias titleX: face.titleX
 +    property alias headTop: face.headTop
++    property alias headInset: face.headInset
 +    property alias bodyTop: face.bodyTop
 +    property alias bodyMargin: face.bodyMargin
 +    property alias bodyWidth: face.bodyWidth
@@ -65,16 +73,16 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    contentItem: face.bodyItem
 +    contentHost: face
 +    readonly property Item faceItem: face
-@@ -25,2 +38,0 @@
+@@ -25,2 +40,0 @@
 -    readonly property Item faceItem: face
 -    Item { id: face; parent: root; z: 2; width: root.layoutWidth; height: root.layoutHeight }
-@@ -28,2 +40 @@
+@@ -28,2 +42 @@
 -    // R518: inside an M.Dialog the window is the frame: no ground, no line, no title (the window's), no margins
 -    property bool bare: false
 +    keepMaskOnResize: flush
-@@ -31 +41,0 @@
+@@ -31 +43,0 @@
 -    radius: Theme.radius.CARD
-@@ -34,37 +44,4 @@
+@@ -34,37 +46,4 @@
 -    readonly property real titleHeight: Math.ceil(Theme.measureText(title, "title").height)
 -    implicitHeight: bare ? body.childrenRect.height : heading.y + heading.height + body.childrenRect.height + Theme.layout.PAD + 5
 -    implicitWidth: Theme.size.READING
@@ -128,7 +136,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -import QtQuick.Controls as C
 @@ -3,0 +3 @@
 +import QtQuick.Controls as QQC
-@@ -6,46 +6,110 @@
+@@ -6,46 +6,161 @@
 -// R21-F2: the field of many lines, on M.TextField's metrics (its ground, its radius, its focus and hover borders, its
 -// paddings, its colours and its placeholder); `bare` draws no ground, for a long text read in a page (a manual, a
 -// preview, a command to copy). It grows with its text; a page that must keep it in a given room puts it in an
@@ -191,6 +199,24 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property real litInset: 0
 +    property bool editing: false
 +    required property Item viewport
++    required property Item frameLayer
++    property bool attached: true
++    // A tree editor fills its own row slot. Only a table overlay can outlive its cell.
++    readonly property bool inView: attached && (viewport === parent ||
++        (cellX < viewport.x + viewport.width && cellX + cellWidth > viewport.x &&
++         cellY < viewport.y + viewport.height && cellY + cellHeight > viewport.y))
++    opacity: inView ? 1 : 0
++    // Preserve keyboard focus while hidden. Keep the field outside pointer hit tests.
++    // The software scissor rounds to logical units before scaling. At 2x
++    // a half-unit position would otherwise clip one of the four ink pixels.
++    readonly property real scaleFactor: GraphicsInfo.api === GraphicsInfo.Software ? 1 : Screen.devicePixelRatio || 1
++    readonly property point corner: {
++        // A split pane can move by half a pixel without moving the editor's parent.
++        if (!visible || !parent) return Qt.point(0, 0)
++        for (let item = parent; item; item = item.parent) { item.x; item.y }
++        return parent.mapToItem(null, 0, 0)
++    }
++    function snap(value) { return Math.round(value * scaleFactor) / scaleFactor }
 +    property real cellX: 0
 +    property real cellY: 0
 +    property real cellWidth: 0
@@ -199,24 +225,40 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    FontMetrics { id: metrics; font: field.font }
 +    readonly property real rightEdge: Math.min(cellX + cellWidth, viewport.x + viewport.width)
 +    readonly property real leftEdge: Math.max(cellX, viewport.x)
-+    width: {
++    width: snap(wantedWidth)
++    readonly property real wantedWidth: {
++        if (!inView) return cellWidth
 +        const base = Math.max(0, rightEdge - leftEdge)
 +        if (!editing || !extendLine || field.length > viewport.width || field.text.includes("\n")) return base
 +        const space = alignRight ? rightEdge - viewport.x : viewport.x + viewport.width - leftEdge
 +        const wanted = Math.ceil(metrics.advanceWidth(field.text)) + lead + 8 + 2 * Theme.line.FOCUS + 2
 +        return wanted <= space ? Math.max(base, wanted) : base
 +    }
-+    x: alignRight ? rightEdge - width : leftEdge
++    x: !inView ? viewport.x - width - 1 : ControlMetrics.pixelSnap(corner.x, alignRight ? rightEdge - width : leftEdge, scaleFactor)
 +    // Cap the viewport, never the editable document. A cell can itself
 +    // be taller than the space left below it, or start above the viewport.
-+    height: Math.max(0, Math.min(viewport.height / 2, 10 * metrics.lineSpacing + 2 * textTop,
-+                                Math.max(cellHeight, field.contentHeight + 2 * textTop)))
-+    y: Math.max(viewport.y, Math.min(cellY, viewport.y + viewport.height - height))
++    height: snap(Math.max(0, Math.min(viewport.height / 2, 10 * metrics.lineSpacing + 2 * textTop,
++                                Math.max(cellHeight, field.contentHeight + 2 * textTop))))
++    y: ControlMetrics.pixelSnap(corner.y, Math.max(viewport.y, Math.min(cellY, viewport.y + viewport.height - height)), scaleFactor)
 +    boundsBehavior: Flickable.StopAtBounds
 +    QQC.ScrollBar.vertical: ScrollBar { fades: false }
 +    property real textTop: 4
 +    property bool alignRight: false
 +    property string reason: ""
++    property var suggestions: null
++    readonly property Item suggestionHitItem: suggestionList.item ? suggestionList.item.hitItem : null
++    Loader {
++        id: suggestionList
++        active: editor.visible && editor.inView && editor.editing && !!editor.suggestions
++        sourceComponent: TextSuggestions {
++            field: editor.field
++            source: editor.suggestions
++            onChosen: value => {
++                field.text = value
++                field.cursorPosition = field.length
++            }
++        }
++    }
 +    signal dismissed()
 +    signal committed(bool onward)
 +    signal focusLeft()
@@ -242,9 +284,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    Rectangle { parent: editor; anchors.fill: parent; color: editor.backgroundColor; z: -1 }
 +    Rectangle {
 +        objectName: "cellEditFrame"
-+        parent: editor; anchors.fill: parent; z: 3
-+        visible: editor.editing
-+        color: "transparent"; border.width: Theme.line.FOCUS; border.color: Theme.colors.focus
++        // The text scissor and the surface texture can each round a
++        // different edge. Draw the four sides together on the live layer.
++        parent: editor.frameLayer; z: 10
++        x: editor.x; y: editor.y; width: editor.width; height: editor.height
++        visible: editor.visible && editor.editing && editor.inView
++        color: "transparent"; border.width: editor.snap(Theme.line.FOCUS); border.color: Theme.colors.focus
 +    }
 +    T.TextArea {
 +        id: field
@@ -271,9 +316,23 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        // Esc and Enter close the field here first, before the window's Esc (as ChecksPage.qml in Meridiana)
 +        Keys.onShortcutOverride: event => {
 +            event.accepted = event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-+                || editor.editing && event.key === Qt.Key_Tab
++                || event.matches(StandardKey.Copy)
++                || editor.editing && (event.key === Qt.Key_Tab || event.matches(StandardKey.Cut) || event.matches(StandardKey.Paste))
 +        }
 +        Keys.onPressed: event => {
++            if (suggestionList.item && suggestionList.item.handleKey(event)) { event.accepted = true; return }
++            if (event.matches(StandardKey.Copy) || (editor.editing && event.matches(StandardKey.Cut))) {
++                const cursor = cursorPosition
++                const whole = selectionStart === selectionEnd
++                if (whole) selectAll()
++                if (event.matches(StandardKey.Cut)) cut()
++                else {
++                    copy()
++                    if (whole) cursorPosition = cursor
++                }
++                event.accepted = true
++                return
++            }
 +            const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
 +            if (editor.editing && (enter && !(event.modifiers & Qt.ShiftModifier) || event.key === Qt.Key_Tab)) {
 +                editor.committed(event.key === Qt.Key_Tab); event.accepted = true
@@ -314,6 +373,20 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/ControlMetrics.qml -->
 ### Controls/ControlMetrics.qml
 
+18/12/2026. headGap e headBar: lo spazio fra due cose di una barra e l'altezza di ogni barra.
+
+18/12/2026. headInset a 8 (Theme.space.M), anche ai lati della testata.
+
+18/12/2026. headInset, la misura unica delle barre della scheda, uguale a cardMargin.
+
+Una misura comune per la colonna delle etichette e una regola unica per i valori numerici.
+
+Il comando compatto delle viste usa la stessa misura della barra di stato. La centratura del disegno resta in Icon.
+
+Nelle carte torna il margine R704 di Meridiana: 12 punti di aria e uno di cornice. Il resto usa il proprio inset.
+
+18/12/2026. scrollBase(): la posizione nella scena del contenuto scorrevole di una vista, senza lo scorrimento verticale, chiesta una volta per vista dai rametti.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/ControlMetrics.qml
 +++ Controls/ControlMetrics.qml
@@ -341,7 +414,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    // on a whole pixel of the screen (dpr: the item's Screen.devicePixelRatio, 1 when not given). Qt's AlignVCenter centres the line's box (ascent and descent), which put the hint of an empty
 -    // field 1.5 px over the text of a filled one. The text starts fieldInset from the field's left edge in all of them
 -    // (the combo and the number started 2 px before the text field).
-+    readonly property real viewButton: 27
++    readonly property real viewButton: Theme.size.CONTROL
++    readonly property real viewPlainWidth: viewButton    // SceneToolbar uses the same square as ToolButton.
 +    readonly property real viewArrow: Theme.space.XL
 +    // A row command and its split variant share the same leading square.
 +    // In a table the compact tools leave air above and below their hit target.
@@ -354,20 +428,22 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        return Math.max(0, Math.min(rowButtonSide, available - viewArrow))
 +    }
 +    function rowButtonTop(rowHeight) { return (rowHeight - rowButtonHeight(rowHeight)) / 2 }
-+    readonly property real viewPlainWidth: 19 + 2 * Theme.space.S
-@@ -30,4 +38,0 @@
+@@ -30,4 +39,3 @@
 -    // R592 (Daniel 11/11/2026, «due segni, due significati»): the full arrow of what chooses a value (M.Arrow), rows
 -    // of whole pixels, arrowDepth deep, in a box 2 x arrowDepth wide: 4 keeps the box whole pixels at every quarter of
 -    // scale (the triangle is 7 x 4 at 100 %); the open arrow of what opens a section (M.Chevron), the project tree's
 -    // drawing on its chevronBox
-@@ -34,0 +40,6 @@
++    // A common value column, independent of the caption and of the length of the value.
++    function labelColumn(width) { return Math.round(Math.min(width, Theme.size.READING) * 0.39) }
++    function numericKind(kind) { return ["number", "money", "percent"].includes(kind) }
+@@ -34,0 +43,6 @@
 +    // Software clips in whole logical pixels, even at 2x. Snap shared edges, never
 +    // the two neighbours' heights independently, so the stem cannot skip a scanline.
 +    function movingEdge(offset, progress) {
 +        return progress >= 1 ? offset : Math.round(offset * progress)
 +    }
 +    readonly property real branchLine: 1.5
-@@ -36,16 +47,6 @@
+@@ -36,16 +50,6 @@
 -    // where a drawing goes so that it starts on a whole pixel of the screen: `local` in its item, the item at `scene`
 -    // in the window (mapToItem(null, 0, 0)), dpr the screen's ratio. A drawing of whole pixels started half a pixel
 -    // off is either blurred or one pixel lopsided (at 125 % the full arrow's rows fell one on each side).
@@ -387,10 +463,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // Meet the centre of the round join of control:chevron-down (controls.py).
 +    function branchTop(box) { return (box.height - chevronBox) / 2 + chevronBox * 12.5 / 20 }
 +    readonly property color treeInk: Theme.colors.muted
-+    readonly property real clipboardSize: 14
++    readonly property real clipboardSize: Theme.icon.CONTROL
 +    readonly property var previewForm: ({formWidth: 350, previewWidth: 390, stackedBelow: 600, previewHeight: 340})
 +    readonly property real previewDialogWidth: previewForm.formWidth + previewForm.previewWidth + Theme.space.S + 2 * dialogPad
-@@ -56,8 +56,0 @@
+@@ -56,8 +59,0 @@
 -    // R628 (Daniel 15/11/2026, the catalogue: «non posso ridimensionarlo, e inoltre me lo fa spostare solo all'interno
 -    // di un ristrettissimo range di movimento»): a window moves anywhere over the program's window and may pass its
 -    // sides, but always keeps dialogHold of its head inside it on every side (its head never above the top), so it can
@@ -399,18 +475,18 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    // (the bar's lane 10 in 16 leaves 3 a side, its thumb narrower: the grip of 6 touches the lane, not the thumb).
 -    // Made smaller by hand it keeps its head, its foot and dialogLeast.body of its body (the body scrolls), and at least
 -    // dialogLeast.width or its row of buttons
-@@ -67,2 +59,0 @@
+@@ -67,2 +62,0 @@
 -    // R607: the column of a job's phase in its row (M.WorkRow): fixed, so the bar and the percentage stay where they are
 -    // when the phase changes; in the import's window (680) it leaves the bar about twice Theme.size.PROGRESS
-@@ -70,2 +60,0 @@
+@@ -70,2 +63,0 @@
 -    // R607: the thread of a job's progress (M.ProgressBar), as thick as the focus' line; the words above it (M.WorkRow)
 -    // stand this far from it
-@@ -74,4 +62,0 @@
+@@ -74,4 +65,0 @@
 -    // R607: the parts the windows of File drew with numbers of their own, the same numbers: the IFC model's preview and
 -    // a Revit file's, the label column of what was read, the canopy's form beside its preview (and the preview's sizes)
 -    readonly property var dialogParts: ({ifcPreview: 220, rvtPreview: 128, factLabel: 96, sideForm: 340,
 -                                         geometry: {width: 320, height: 240, least: 300}})
-@@ -79,15 +63,0 @@
+@@ -79,15 +66,0 @@
 -    // R586: the windows that ask a size of their own (M.Dialog's implicitWidth and implicitHeight; a height of 0 is
 -    // their content's), each under its name, the same numbers they wrote before; `file` the windows of File by kind
 -    // (Dialogs/DialogWindow.qml, [width, height])
@@ -426,7 +502,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    // sovrapponga ai contenuti»): the scroll bar's lane, at the right of every list, table and page that scrolls: the
 -    // content ends before it, the bar is drawn in it and never over a text or a column. Its width is the bar's room of
 -    // R100 (Theme.size.SCROLLBAR), the gap between the content's end and the lane scrollGap.
-@@ -96,23 +66,33 @@
+@@ -96,18 +69,30 @@
 -    // R654: how far a notch of the wheel (15 degrees) scrolls a list when the pointer is over its scroll bar: what Qt's
 -    // Flickable does over its content (measured 15/11/2026, Qt 6.12: 72 px)
 -    readonly property real wheelNotch: 72
@@ -445,11 +521,6 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    // R704 (Daniel 17/11/2026: «non era meglio ampliare l'aria di 1 px?», «pixel d'aria ok»): the card's own line takes
 -    // the outermost HAIR of the margin, so the margin is Theme.space.L of air plus that line: 12 of air on the four
 -    // sides, and the scroll bar's thumb (4 at rest, 6 under the pointer) centred in it at every scale (1, 1,25, 2, 2,5)
--    readonly property real cardMargin: Theme.space.L + Theme.line.HAIR
--    // R655 (Daniel 15/11/2026, the thumb in the cards' margin, variant 3 of his board: «anche la 3 è carina e il suo
--    // stesso ingrandimento è un hover»): marginThumb wide at rest, marginThumbHover under the pointer and while
--    // dragged, centred in the margin (4 and 4, then 3 and 3); the same two numbers give his variant 2 (4 always).
--    // The other bars keep Theme.size.THUMB.
 +    // GTK 4 GtkScrolledWindow (surface units), GtkEventControllerScroll (velocity history).
 +    readonly property bool linux: !!wheelClock && wheelClock.linux
 +    readonly property bool touchpad: linux && !!wheelClock && wheelClock.touchpad
@@ -480,27 +551,40 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property real titleLine: inset
 +    readonly property real titleGap: inset
 +    readonly property real headPad: inset
-+    readonly property real cardMargin: inset
+@@ -115,4 +100,11 @@
+-    // R655 (Daniel 15/11/2026, the thumb in the cards' margin, variant 3 of his board: «anche la 3 è carina e il suo
+-    // stesso ingrandimento è un hover»): marginThumb wide at rest, marginThumbHover under the pointer and while
+-    // dragged, centred in the margin (4 and 4, then 3 and 3); the same two numbers give his variant 2 (4 always).
+-    // The other bars keep Theme.size.THUMB.
++    // The title bars of the cards (Daniel 18/12/2026: «direi 8», «8 geometrico», then «le barre del titolo, qualsiasi
++    // elemento contengano, che sia testo, dei tasti, linguette, ecc, devono avere le stesse dimensioni, e da tutti gli
++    // elementi ci devono essere gli stessi spazi»): every bar headBar high, a control's height with headInset above
++    // and under it; every thing in it a control high, the first and the last headInset from the sides, headGap between
++    // two (CardLayout). The rows under a bar stand headInset under it; the foot's row the same over its line.
++    // The measure of the tests reads them from the card (tests/casa/_geometry.py, head_margins).
++    readonly property real headInset: Theme.space.M
++    readonly property real headGap: Theme.space.M
++    readonly property real headBar: Theme.size.CONTROL + 2 * headInset
 +    // every bar's thumb (ScrollBar): at rest and under the pointer. GNOME (libadwaita 1.8) has 3 and 8 px: 4 keeps
 +    // the thumb on whole pixels, the same air at its two sides, in the 10 px lane and in a card's margin (R704)
-@@ -120 +100 @@
+@@ -120 +112 @@
 -    readonly property real marginThumbHover: Theme.size.THUMB
 +    readonly property real marginThumbHover: Theme.space.M
-@@ -122,2 +101,0 @@
+@@ -122,2 +113,0 @@
 -    // R633: the heads of a side panel's sections held at the top of its page while it scrolls take at most this share
 -    // of the page's height, and those held at the bottom as much (HeldHeads.qml): the content always has the rest
-@@ -125,4 +102,0 @@
+@@ -125,4 +114,0 @@
 -    // R525 (Daniel 07/11/2026: «l'hover nel menu a comparsa nella stringatura automatica non è quello grigio con angoli
 -    // arrotondati che c'è altrove… centralizza il centralizzabile»): every list that drops (M.Menu, M.ComboBox and the
 -    // controls made on it, the catalogue's makers, Meridio's selector) has one entry, M.MenuItem: the hover's grey with
 -    // menuItemRadius, menuPad from the popup's sides, the same height; the current choice of a combo is its check.
-@@ -132,5 +105,0 @@
+@@ -132,5 +117,0 @@
 -    // R662 (Daniel 15/11/2026, the plan's menu: «guarda quanto spazio rimane a destra di "propose inverters...". Rimane
 -    // quasi attaccato al bordo, quando a sinistra ci sono 5mm!!»): one margin from the menu's side to what an entry
 -    // shows, the same at the left (to the mark, or to the text when no entry of the menu has a mark) and at the right
 -    // (from the widest entry's last ink: its text, its key or its submenu's arrow). menuItemPadH is what of it lies
 -    // inside the hover's grey, which stands menuPad off the sides.
-@@ -139,2 +108,26 @@
+@@ -139,2 +120,26 @@
 -    // R662: the column of the marks, reserved to every entry of a menu as soon as one has an icon or a check, and the
 -    // room between the text and the column at the right (the keys, or the submenu's arrow)
 +    // a row of a tree or a list (20/11/2026): a menu entry's shape, menuPad in from the sides with its radius, chosen
@@ -529,16 +613,16 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    function rowFill(chosen, hovered, enabled) {
 +        return chosen ? Theme.colors.select_bg : hovered && enabled ? Theme.colors.hover : "transparent"
 +    }
-@@ -143,2 +135,0 @@
+@@ -143,2 +147,0 @@
 -    // R21-F2: how far a drop-down list grows (M.ComboBox's popup): as wide as its longest label up to menuWide (the
 -    // results' and the properties' long names, 620 as ResultChoice had), as tall as its entries up to menuTall
-@@ -147,5 +137,0 @@
+@@ -147,5 +149,0 @@
 -    // the picker of 3D objects (ObjectPicker.qml): a tile of a model, its preview inside it, the picker's width
 -    readonly property real modelTile: 92
 -    readonly property real modelPreview: 56
 -    readonly property real pickerWidth: 480
 -    // R530: how far the content goes past the end of what scrolls before it comes back (Rebound.qml)
-@@ -153,18 +138,0 @@
+@@ -153,18 +150,0 @@
 -    // F4 (the reordering of R21, 07/11/2026: «ogni misura viene da Theme o ControlMetrics»): the measures the pages
 -    // wrote as numbers, each under the name of what it is, the same numbers (nothing moves on the screen).
 -    // A page's own implicit size: what a view sized to its root takes when the page is shown alone (its gallery, its
@@ -557,7 +641,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    // selector before its arrow
 -    readonly property real questionRoom: 30
 -    // R636: the most lines a field that grows with its text (M.GrowingField) takes before its text scrolls inside it
-@@ -172,12 +139,0 @@
+@@ -172,12 +151,0 @@
 -    readonly property real selectorRoom: 26
 -    // the least a page's column of File and of the Settings takes when it gives Meridio his room in a narrow window
 -    // (File/FilePage.qml, freeSide): a reading column (Theme.size.READING, about 70 characters at 13 px), the width of
@@ -570,7 +654,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    readonly property real markGap: 3
 -    // a check's mark on the views (the plan, the 3D view): the symbol with its thin white edge (symbols.paint_view),
 -    // the symbol about 18 of it; the same in PlanSymbol and in the 3D's CheckMark (Daniel 14/11/2026: no disc round it)
-@@ -185,9 +140,0 @@
+@@ -185,9 +152,0 @@
 -    // the project tree's row: its name and its marks
 -    readonly property real treeGap: 7
 -    // R637: how far each level of the project tree goes in from the one before (the arrow's box; the first level at
@@ -580,26 +664,26 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    // name goes and the value stays alone
 -    readonly property int treeNameLeast: 3
 -    // the one help mark (HelpMark.qml, R596): the zone that takes the click, round its disc of Theme.icon.CONTROL
-@@ -195,3 +141,0 @@
+@@ -195,3 +153,0 @@
 -    // the focus ring round a small indicator (CheckBox, RadioButton, HelpMark): its size over the indicator's. R555 (7)
 -    // (Daniel 09/11/2026: «l'evidenziatura del quadratino non è centrata»): even, so that the ring stands the same whole
 -    // pixels from the indicator on every side (5 left it 2.5 px away, a half pixel that fell one side or the other)
-@@ -199,2 +142,0 @@
+@@ -199,2 +154,0 @@
 -    // a position put on a whole device pixel goes this far past it, so that no rounding of the sum drops it on the
 -    // pixel before (HelpMark's disc and «?»: 1/64 of a device pixel, nothing that can be seen)
-@@ -202,2 +143,0 @@
+@@ -202,2 +155,0 @@
 -    // the help bubble (HelpBubble.qml, R597): its width, the text's lines at most (help.py: 350 characters), the
 -    // pointer's side (a square turned by 45 degrees, its half out of the frame)
-@@ -205,2 +145,3 @@
+@@ -205,2 +157,3 @@
 -    // R650: the room round the buttons at the bubble's foot («Manual», «Ask Meridio»): from the line above, the foot and
 -    // the left side, the same
 +    readonly property real helpExamples: 420
 +    // a note on a thing of the window (NotePopup): a little wider than the help, for a few lines of writing
 +    readonly property real noteBubble: 320
-@@ -210,2 +150,0 @@
+@@ -210,2 +162,0 @@
 -    // a tool button's padding around (above and below Theme.space.XXS): ToolButton.qml and the buttons drawn as one
 -    // (the variants' «+» in the phase's header)
-@@ -213,53 +151,0 @@
+@@ -213,53 +163,0 @@
 -    // the plan and the maps: a row's handle; the plan's drawn lines (as the Widgets' plan); the site's marker on the
 -    // plan's map (a disc with a thick ring) and on the site's map; the map's tiles (the tile servers' 256 px); the compass
 -    readonly property real planHandle: 16
@@ -653,20 +737,27 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    readonly property int menuReveal: 140
 -    readonly property real menuSlide: 6
 -    readonly property real menuStepMax: .15
-@@ -268,5 +153,0 @@
+@@ -268,5 +165,0 @@
 -    // R550 (Daniel 08/11/2026: «continua ad esserci il problema del ritardo del tooltip: sul primo elemento lo rispetta,
 -    // nei successivi no»): every tooltip waits tipDelay on its control, the first and the next alike, as in Casa's
 -    // own rule and no longer as QToolTip (R468 had its wake-up: the next one at once while one was shown less than 2 s
 -    // before; R526 kept the list of those shown for it). Shown at once, it was also placed before the pointer had
 -    // reached its control, under the control instead of at the pointer.
-@@ -274,5 +154,0 @@
+@@ -274,5 +166,0 @@
 -    // R550 (Daniel: «compare mai vicino al cursore, ma di solito vicino all'elemento che lo ha triggerato ma allo
 -    // stesso tempo a 5 millimetri da esso»): one place decides where a tooltip goes, and the plan's readout of the
 -    // tool in hand with it: at the pointer where it is when the tooltip appears, a little below and right of its tip
 -    // (tipBelow: under the arrow of the cursor at 100 %, tipRight from its point). Where the room ends on the right it
 -    // goes left of the pointer, at the bottom above it (tipAbove); always tipEdge inside the room.
-@@ -282,0 +159,8 @@
+@@ -282,0 +171,15 @@
 +    readonly property real tipGap: Theme.space.XS
++    // The scene position of a view's scrolled content, without its vertical scroll: a row's own place in the content
++    // added to it gives the row's place in the scene, whose fractions TreeBranch snaps (one walk per view)
++    function scrollBase(content) {
++        let left = content ? content.x : 0, top = 0
++        for (let item = content ? content.parent : null; item; item = item.parent) { left += item.x; top += item.y }
++        return Qt.point(left, top)
++    }
 +    function pixelSnap(scene, local, dpr) {
 +        return (Math.round((scene + local) * dpr) - scene * dpr) / dpr
 +    }
@@ -674,17 +765,17 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        const ratio = dpr > 0 ? dpr : 1
 +        return Math.round((height + metrics.tightBoundingRect("H").height) / 2 * ratio) / ratio
 +    }
-@@ -291,6 +174,0 @@
+@@ -291,6 +193,0 @@
 -    // R555 (Daniel 14/11/2026: «il suggerimento della voce si apre sopra il menu e ne copre il bordo»): the tooltip of a
 -    // menu's entry goes outside the menu, as a submenu does: beside its frame on the right, tipGap off it, its top at
 -    // the entry's top; on the left of the frame where the room ends on the right. Only the entries of a menu: at the
 -    // pointer (besidePointer) it covered the menu's side and the entries below. `frameAt` is the frame's corner in
 -    // the entry's coordinates, `room` roomOf(entry); the answer in the entry's coordinates.
 -    readonly property real tipGap: Theme.space.XS
-@@ -304,2 +181,0 @@
+@@ -304,2 +200,0 @@
 -    // The room `item` can show something in, in its own coordinates: its window, and with `clipped` cut by every item
 -    // above it that clips (the plan's readout is drawn inside its view; a tooltip, a popup, is not cut)
-@@ -318,3 +193,0 @@
+@@ -318,3 +212,0 @@
 -    // R468: a tooltip says something the control does not show already: a description, a key. The same words as
 -    // the text the control shows add nothing, unless the text is cut. Case, spaces, the mnemonic's & and the final
 -    // full stop or ellipsis do not count.
@@ -692,6 +783,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 
 <!-- Controls/DataCell.qml -->
 ### Controls/DataCell.qml
+
+18/12/2026 (Quotario, prezzari regionali): la casella della riga (`cellAction` con `check` 0, 1 o 2) sta nello spazio delle azioni; il clic sceglie la riga e chiede all'ospite, che tiene lo stato. Nelle righe a capo il segno della cella sta accanto alla prima riga di testo. Prova: `tests/casa/test_table_check.py`.
+
+La cella applica la stessa regola di allineamento e misura ai numeri di una colonna mista.
+
+18/12/2026. La forma dell'albero della cella è un numero (treeShape): una nuova disposizione della vista, come lo scorrimento che carica una riga, non ridisegna più i rametti che non cambiano. La cella passa al rametto la posizione della vista (branchBase della tabella).
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Table.qml
@@ -781,7 +878,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    readonly property real wholeHeight: rows.count ? header.height + Math.max(rows.contentHeight, rows.count * rowHeight) + footer.height : implicitHeight
 -    activeFocusOnTab: true
 -    Accessible.role: Accessible.Table
-@@ -87,284 +4,247 @@
+@@ -87,284 +4,282 @@
 -    property alias cellCopy: cellCommands
 -    property string frozenCell: ""
 -    property string frozenRows: ""
@@ -1090,11 +1187,14 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property bool growing: row >= table.growFirst && row <= table.growLast
 +    readonly property real restHeight: growing ? table.growTargets[table.growKeys[row - table.growFirst]] ?? table.rowHeight : height
 +    clip: growing || table.wholeText
-+    transform: Translate { y: table.closeFrom >= 0 && cell.row >= table.closeFrom ? table.closeShift : 0 }
++    readonly property real rowShift: table.closeFrom >= 0 && row >= table.closeFrom ? table.closeShift : 0
++    transform: Translate { y: cell.rowShift }
 +    // The expander: what is drawn and what is clicked come from one geometry (Daniel 27/11/2026: the areas «nei posti
 +    // giusti»). Its sensitive area is the arrow's box with the same margin on each side, as tall as the row; DataTable's
 +    // pointer asks onExpander() for the click and the hand, and a host that draws beside the arrow stops at expanderLeft.
 +    readonly property bool folding: hasExpander && !expanded && row === table.closeFrom - 1 && table.closingBranch
++    // A visible position can alternate between branch and leaf on every press.
++    readonly property bool reuseBranch: column === 0 && !table.rowMotion && table.treeLines
 +    readonly property bool hasExpander: column === 0 && (kind === 1 || kind === 2)
 +    readonly property real expanderMargin: 3
 +    readonly property real expanderLeft: expander.x - expanderMargin
@@ -1103,18 +1203,25 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    function onExpander(x) { return hasExpander && x >= expanderLeft && x < expanderRight }
 +    // the tree of a row's leaves (DataTable.treeLines): asked again when rows come or go (treeRevision), as a row that comes or
 +    // goes changes which leaf is the last; the row below from its cell, only for a leaf or an open row
-+    readonly property var tree: {
-+        table.treeRevision
++    // A number, compared by value: every layout of the view (a scroll that loads a row) asks again, and a new object
++    // at each answer redrew every contour of the view even when nothing had changed (Daniel 18/12/2026, fluidity).
++    // Bit 0 leaf, bit 1 opens, bit 2 last, bit 3 the row below not known yet.
++    readonly property int treeShape: {
 +        const leaf = !pooled && column === 0 && table.treeLines && kind === 0 && depth > 0
 +        const opens = !pooled && column === 0 && table.treeLines && hasExpander && expanded
-+        if (!leaf && !opens) return ({leaf: false, opens: false, last: false})
++        if (!leaf && !opens) return 0
++        // Only a live contour needs to ask again about the next row.
++        table.treeRevision
 +        const below = table.rowDecorOf(row + 1)
-+        if (below === null) return ({leaf: leaf, last: null, opens: opens && kind === 1})
++        if (below === null) return (leaf ? 1 : 0) | (opens && kind === 1 ? 2 : 0) | 8
 +        const belowDepth = below < 0 ? -1 : (below >> 1) & 127
-+        return ({leaf: leaf, last: leaf && belowDepth < depth,
-+                 opens: opens && below >= 0 && ((below >> 8) & 3) === 0 && belowDepth === depth + 1})
++        return (leaf ? 1 : 0) | (opens && below >= 0 && ((below >> 8) & 3) === 0 && belowDepth === depth + 1 ? 2 : 0)
++             | (leaf && belowDepth < depth ? 4 : 0)
 +    }
++    readonly property var tree: ({leaf: (treeShape & 1) !== 0, opens: (treeShape & 2) !== 0,
++                                  last: treeShape & 8 ? null : (treeShape & 4) !== 0})
 +    // the stem's axis: the open arrow's point, the middle of its box
++    readonly property bool turning: !pooled && table.branchMotion.row === row
 +    readonly property real stemX: expander.x + expander.width / 2
 +    readonly property real twigY: height / 2
 +    property string clipboardIcon: ""
@@ -1122,6 +1229,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property real textEnd: width - trailingAccessory - table.trailingRoom(column, hasExpander)
 +    Loader {
 +        active: !cell.pooled && cell.column === table.clipboardColumn && cell.clipboardIcon !== ""
++        visible: x >= cell.lead && cell.height >= height
 +        x: cell.textEnd + Theme.space.XS
 +        y: cell.expanderMiddle - height / 2
 +        width: ControlMetrics.clipboardSize; height: width
@@ -1156,19 +1264,30 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        visible: cell.tree.leaf || cell.tree.opens || cell.folding }
 +    Rectangle { x: table.frameThickness; width: 3; height: parent.height; color: Theme.colors.accent; visible: cell.selected && cell.column === 0 }
 +    Loader {
-+        active: cell.tree.opens || cell.tree.leaf || cell.folding
++        id: branchSlot
++        // Immediate tables replace the contents of the same visible cells. Keep
++        // one contour per first-column delegate, including while it is pooled.
++        readonly property bool needed: cell.tree.opens || cell.tree.leaf || cell.folding
++        active: needed || cell.reuseBranch
++        visible: needed
 +        x: cell.stemX - table.treeLine / 2
 +        y: cell.tree.opens || cell.folding ? expander.y + ControlMetrics.branchTop(expander) : 0
 +        // Clip the final contour during growth, like the text. Do not bend it again on every frame.
 +        height: cell.restHeight - y
 +        sourceComponent: TreeBranch {
 +            id: contour
-+            twig: cell.tree.leaf
++            scrollContent: table.view.contentItem
++            scrollBase: table.branchBase
++            // While hidden keep the common leaf ready for the next expansion.
++            twig: cell.tree.leaf || !branchSlot.needed
 +            readonly property bool unfolding: table.growFirst >= 0
 +                && (cell.growing || (cell.tree.opens && cell.row === table.growFirst - 1))
-+            progress: cell.folding ? 1 - table.closeProgress : unfolding ? table.growProgress : 1
-+            step: unfolding ? cell.row - table.growFirst + 1 : 0
-+            steps: cell.folding ? table.closingRows.length + 1 : unfolding ? table.growKeys.length + 1 : 1
++            readonly property int distance: cell.row - table.branchMotion.row
++            readonly property bool tracing: table.branchMotion.row >= 0 && (cell.turning ||
++                (table.branchMotion.opening && distance > 0 && distance <= table.branchMotion.count && cell.tree.leaf))
++            progress: tracing ? table.branchMotion.length : cell.folding ? 1 - table.closeProgress : unfolding ? table.growProgress : 1
++            step: tracing ? distance : unfolding ? cell.row - table.growFirst + 1 : 0
++            steps: tracing ? table.branchMotion.count + 1 : cell.folding ? table.closingRows.length + 1 : unfolding ? table.growKeys.length + 1 : 1
 +            // Keep the loaded contour while the neighbour is temporarily pooled. Do not fetch
 +            // a second copy of every row's decoration during a layout or model reset.
 +            last: false
@@ -1180,6 +1299,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            }
 +            ink: table.treeInk
 +        }
++    }
++    readonly property bool numeric: {
++        if (!table.cellNumeric || pooled || !table.model) return metadata.numeric
++        table.treeRevision
++        display
++        return table.cellNumeric(table.model.rowKey(row), metadata.key) ?? metadata.numeric
 +    }
 +    readonly property var action: {
 +        if (!table.cellAction || pooled || !table.model) return null
@@ -1205,13 +1330,16 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        active: !!cell.action || cell.inlineStatus
 +        readonly property real available: Math.max(0, cell.width - cell.lead)
 +        readonly property real command: ControlMetrics.rowCommandWidth(available)
++        // beside the first line of a wrapped row (whole text), where the row's text begins
++        readonly property real line: table.wholeText ? Math.min(cell.height, table.rowHeight) : cell.height
 +        x: cell.lead + (cell.inlineStatus ? command : 0)
-+        y: ControlMetrics.rowButtonTop(cell.height)
-+        height: ControlMetrics.rowButtonHeight(cell.height)
++        y: ControlMetrics.rowButtonTop(line)
++        height: ControlMetrics.rowButtonHeight(line)
 +        width: cell.inlineStatus ? Math.min(ControlMetrics.viewArrow, available)
 +               : cell.action?.choices ? Math.min(available, command + ControlMetrics.viewArrow)
 +               : Math.min(available, ControlMetrics.rowButtonSide)
 +        sourceComponent: cell.inlineStatus ? statusDot : cell.progress ? progressRing
++                         : cell.action?.check !== undefined ? table.rowCheck
 +                         : cell.action?.choices ? splitAction : plainAction
 +    }
 +    Component {
@@ -1285,22 +1413,26 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        color: Theme.colors.text
 +        textFormat: Text.PlainText
 +        wrapMode: table.wholeText ? Text.Wrap : Text.NoWrap
-+        horizontalAlignment: cell.metadata.numeric ? Text.AlignRight : Text.AlignLeft
++        horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
 +        // Keep the entire value available for native measurement even if
 +        // the host supplies its own shortening function for prose.
 +        text: table.wholeText ? table.previewText(cell.contentText, width)
-+             : cell.metadata.numeric ? String(cell.display) : table.elideText
++             : cell.numeric ? String(cell.display) : table.elideText
 +            ? table.cutText(String(cell.display), width, font, cell.metadata.elide) : String(cell.display).replace(/\s+/g, " ").trim()
-+        readonly property real requiredWidth: !cell.pooled && cell.metadata.numeric && implicitWidth > width
++        readonly property real requiredWidth: !cell.pooled && cell.numeric && implicitWidth > width
 +            ? implicitWidth + margins : 0
 +        onRequiredWidthChanged: if (requiredWidth > 0) table.fitNumber(cell.metadata.key, requiredWidth)
-+        elide: table.wholeText || (!cell.metadata.numeric && table.elideText) || cell.metadata.elide === "none" ? Text.ElideNone
++        elide: table.wholeText || (!cell.numeric && table.elideText) || cell.metadata.elide === "none" ? Text.ElideNone
 +               : cell.metadata.elide === "middle" ? Text.ElideMiddle : Text.ElideRight
 +    }
 +    Loader { id: expander; x: parent.width-20; width: 14; height: 14
 +        y: table.wholeText ? label.y + (table.fontLineHeight-height)/2 : (cell.restHeight-height)/2
-+        active: cell.hasExpander
-+        sourceComponent: Chevron { open: cell.expanded || cell.folding; color: table.treeInk }
++        active: cell.hasExpander || cell.reuseBranch
++        visible: cell.hasExpander
++        sourceComponent: Chevron {
++            open: cell.expanded || cell.folding; color: table.treeInk
++            progress: cell.turning ? table.branchMotion.angle : open ? 1 : 0
++        }
 +    }
 +    // Plain-text spans are painted behind the unchanged Text. No user data is
 +    // ever interpreted as markup. Build them only while search is active.
@@ -1317,6 +1449,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 
 <!-- Controls/DataHeader.qml -->
 ### Controls/DataHeader.qml
+
+16/12/2026. La presa di Casa mantiene il puntatore durante il trascinamento anche fuori dal controllo.
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Table.qml
@@ -1624,7 +1758,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        width: 2; height: header.table.height; y: 0
 +        x: Math.round(Math.max(0, Math.min(header.width - width, header.boundary(header.dropAt) - header.table.view.contentX - width / 2)))
 +        color: Theme.colors.accent
-@@ -221,56 +101,55 @@
+@@ -221,56 +101,56 @@
 -    Keys.onShortcutOverride: event => { event.accepted = event.matches(StandardKey.Copy) || event.matches(StandardKey.SelectAll) }
 -    Keys.onPressed: event => {
 -        if (event.matches(StandardKey.Copy)) { copyRows(); event.accepted = true; return }
@@ -1715,6 +1849,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; preventStealing: true
 +                    property real startX: 0
 +                    onPressed: mouse => { startX = mouse.x; header.cancelled = false }
++                    onPressedChanged: dragGrip.track(this, pressed, Qt.SizeAllCursor)
 +                    onPositionChanged: mouse => {
 +                        if (!pressed || header.cancelled || !(pressedButtons & Qt.LeftButton)) return
 +                        const p = mapToItem(header, mouse.x, mouse.y)
@@ -1736,7 +1871,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                        header.cancelled = false
 +                    }
 +                    onCanceled: header.cancelDrag()
-@@ -278,4 +157,28 @@
+@@ -278,4 +158,29 @@
 -                Arrow { visible: heading.sorted; direction: root.sortAscending ? "up" : "down"; width: Theme.icon.CONTROL; height: Theme.icon.CONTROL     // R592
 -                    anchors.right: parent.right; anchors.rightMargin: Theme.space.S; y: titles.y }
 -                TapHandler { enabled: heading.sortable; onTapped: root.sortBy(heading.column) }
@@ -1759,6 +1894,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    function apply() { if (columnKey && moved) header.table.columns.resize(columnKey, wanted) }
 +                    onPressed: mouse => { columnKey = heading.modelData.key; moved = false; header.table.resizingColumn = true
 +                        grip = mapToItem(headings, mouse.x, 0).x - (heading.x + heading.width) }
++                    onPressedChanged: dragGrip.track(this, pressed)
 +                    onPositionChanged: mouse => {
 +                        if (!pressed) return
 +                        wanted = mapToItem(headings, mouse.x, 0).x - grip - heading.x
@@ -1769,7 +1905,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    onCanceled: { columnKey = ""; header.table.resizingColumn = false }
 +                    onDoubleClicked: header.table.fitColumn(heading.modelData.key)
 +                }
-@@ -285,86 +188 @@
+@@ -285,86 +190 @@
 -    ListView { id: rows; objectName: root.viewName; anchors.top: header.bottom; anchors.bottom: footer.top; width: parent.width; clip: true
 -        model: root.live ? root.model : root.order.length; reuseItems: true
 -        contentWidth: root.contentWidth
@@ -1862,6 +1998,20 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/DataTable.qml -->
 ### Controls/DataTable.qml
 
+19/12/2026, dopo la #82 (Daniel: «+» e «Togli righe» animati, come le animazioni 5 e 6 del 10/12/2026; modifica, incolla, annulla, ripeti e Duplica restano immediati): l'ospite fa muovere le righe di un comando della persona passando la sua risposta da `commanded()` (nel campione il «+» e il «−» della riga) o nominando in `movingCommands` gli id dei comandi del menu (nel campione `remove_rows`); `disclosing` diventa `commanding`, alzato anche da `toggleAt`, che senza `wasOpen` legge lo stato della riga (il doppio clic di un ospite apre con il moto, come la freccia). Le righe che crescono ridette subito dall'ospite (il libretto di Quotario ridice tutte le righe dopo averne aggiunta una) continuano a crescere e hanno la cella appena hanno un'altezza; prendono subito l'altezza intera solo se il loro testo ne chiede un'altra. Prove: `tests/casa/test_row_motion.py`, `tests/test_sample_selection.py`.
+
+19/12/2026 (Daniel: le righe che si aprono si muovono; modifica, incolla, annulla e ripeti sono immediati): si muovono solo le righe aperte o chiuse dalla tabella stessa, con la freccia o i tasti (`toggleAt`, `disclosing`); le righe che l'ospite inserisce o toglie da solo compaiono e spariscono subito, con le loro celle. Prima una riga inserita in mezzo e ridetta subito dopo (Quotario, la riga divisa del libretto) restava alta zero senza cella e il clic dopo andava a vuoto; le righe che crescono ridette dall'ospite prendono ora subito l'altezza intera. Prova: `tests/casa/test_row_motion.py`.
+
+18/12/2026 (Quotario, prezzari regionali): `checkColumn`, la colonna della casella che Spazio gira sulla riga corrente; `activateOnDoubleClick`, il doppio clic apre la riga (`activateRequested`) invece del testo della cella, per le tabelle di cose da aprire; `rowCheck`, il componente della casella, uno per tabella (uno per cella rallentava il disegno della superficie software). Prova: `tests/casa/test_table_check.py`.
+
+18/12/2026. fitRows: dentro una sezione di una pagina di pannello la tabella e alta quanto le sue righe e scorre la pagina. 18/12/2026: `turnMotion` fa girare la freccia e poi uscire il ramo dalla sua punta anche con le righe immediate (`rowMotion: false`); in chiusura, senza righe da ritirare, la freccia torna subito.
+
+16/12/2026. La presa di Casa mantiene il puntatore durante il trascinamento anche fuori dal controllo.
+
+Nelle colonne miste la funzione cellNumeric indica le celle numeriche.
+
+18/12/2026. branchBase: la posizione del contenuto delle righe nella scena, chiesta una volta per tutti i rametti della tabella.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Table.qml
 +++ Controls/DataTable.qml
@@ -1897,7 +2047,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +import Casa.Tables 1.0
 +
 +Surface {
-@@ -30,29 +8,132 @@
+@@ -30,29 +8,144 @@
 -    property var columns: []
 -    property var model: []
 -    property int currentIndex: -1
@@ -1972,13 +2122,25 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property string accessibilityName: Theme.tr("Data table")
 +    onFilterActiveChanged: if (state) state.set_filter_active(filterActive)
 +    property var totals: ({})
-+    property font font: Qt.font({family: Theme.fontFamily, pixelSize: Theme.type.BODY})
++    property font font: Qt.font({family: Theme.fontFamily, pixelSize: Theme.type.BODY, features: {"tnum": 1}})
 +    readonly property real fontLineHeight: fontMetrics.height
 +    property real rowHeight: Math.max(28, Math.ceil(fontLineHeight)+8)
 +    property real headerHeight: Math.max(32, rowHeight)
 +    // the bar's lane and the air before it (the edges' rule, ControlMetrics): the last column never touches the bar
 +    property real scrollbarWidth: ControlMetrics.scrollLane + ControlMetrics.scrollBreath
 +    property real footerHeight: Object.keys(totals).length ? rowHeight : 0
++    // In a section of a panel's page (M.AccordionPage; Quotario's price entry, Daniel 18/12/2026) the table is as tall
++    // as its rows and the page scrolls, never the table (R601): its height is its implicitHeight, its rows do not flick
++    property bool fitRows: false
++    // taken a turn after the rows are laid (a binding on the view's contentHeight loops: a taller view lays more rows)
++    property real fitHeight: 0
++    implicitHeight: fitRows ? fitHeight : 0
++    Later { id: fitLater
++        onTriggered: root.fitHeight = root.headerHeight + rows.contentHeight + root.footerHeight
++                                      + (horizontalBar.visible ? horizontalBar.height : 0) }
++    onHeaderHeightChanged: if (fitRows) fitLater.ask()
++    onFooterHeightChanged: if (fitRows) fitLater.ask()
++    onFitRowsChanged: if (fitRows) fitLater.ask()
 +    property bool selectionActive: root.Window.window ? root.Window.window.active : activeFocus
 +    onActiveFocusChanged: if (activeFocus && rows) rows.forceActiveFocus()
 +    readonly property color accent: Theme.colors.accent
@@ -2011,7 +2173,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        // two JSON comparisons at every step) wait for the release
 +        if (!ControlMetrics.resizing) refreshMeta()
 +        if (!extension || !rows || !textTools) return
-+        if (resizingColumn || ControlMetrics.resizing) rows.forceLayout(); else invalidateHeights()
++        if (resizingColumn || ControlMetrics.resizing) rows.forceLayout(); else invalidateHeights(true)
 +    }
 +    readonly property var view: rows
 +    readonly property var header: heading
@@ -2059,7 +2221,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property bool changingHeights: false
 +    // the empty state (docs/22, row 9): shown when no row is left, with the reason and, if any, the action that
 +    // fills the table again (for a filtered one, «Remove the filters»)
-@@ -62,16 +143 @@
+@@ -62,16 +155 @@
 -    // names for the tests and the tools: the view, a row (+ model index), a cell (+ row-column), heading and total
 -    property string viewName: "tableView"
 -    property string rowName: ""
@@ -2077,7 +2239,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    signal rowActivated(int index)
 -    signal rowDoubleClicked(int index)
 +    property string emptyIcon: ""
-@@ -79,5 +145,356 @@
+@@ -79,5 +157,428 @@
 -    implicitWidth: Theme.size.READING
 -    implicitHeight: Theme.size.NAV * 8
 -    // R631, R601: the height that shows every row, for a table laid in a page that already scrolls (a section of a
@@ -2088,8 +2250,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    signal copyRequested(var keys, var columnKeys, string mode)
 +    // An optional spreadsheet host resolves row identity and owns its clipboard changes.
 +    property var clipboardActions: null
-+    readonly property string clipboardMode: clipboardActions && chosenKeys.length <= 1
-+        && currentColumnIndex >= 0 && columnItems[currentColumnIndex]?.key !== clipboardActions.rowColumn ? "cell" : "rows"
++    // The table owns rows. Text selection belongs to CellText or the explicit Copy cell command.
++    readonly property string clipboardMode: "rows"
 +    function cellClipboard(action) {
 +        if (!clipboardActions || !state || action !== "paste" && !state.selectable(state.currentKey)) return false
 +        const column = columnItems[currentColumnIndex]?.key || ""
@@ -2113,10 +2275,42 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // nearest row above it less deep, "" at the top level). The host decides, and may ask first. The look of the
 +    // columns moved by their titles (DataHeader).
 +    // Optional host contracts for compact actions and the editable insertion row.
-+    // cellAction(key, column, selected) returns {icon or glyph, text, enabled?, choices?}.
++    // cellAction(key, column, selected) returns {icon or glyph, text, enabled?, choices?}, or a check (DataCell).
 +    // A choices array uses SplitButton's {text, enabled?} entries. -1 is the main command.
++    // A mixed-value column can align individual numbers without moving adjacent text.
++    property var cellNumeric: null
 +    property var cellAction: null
 +    signal cellActionRequested(string key, string column, int choice)
++    // The column whose cellAction is a check ({check: 0, 1 or 2}): Space turns the current row's, as a click does.
++    property string checkColumn: ""
++    // A table of things to open (a library, a list of files): the double click opens the row (activateRequested, as
++    // Return does) instead of the cell's text.
++    property bool activateOnDoubleClick: false
++    // A check of a row (cellAction returns {check: 0 off, 1 on, 2 partly, text, name?, enabled?}), shown in the cell's
++    // slot for its actions: the host keeps the state and turns it on cellActionRequested, here and with Space on the
++    // current row (checkColumn). The click makes the row the current one, as a click on its text would. One component
++    // for the table, made only in the cells that ask for it (one in each cell slowed the software surface's drawing).
++    readonly property Component rowCheck: Component {
++        CheckBox {
++            readonly property Item cell: parent ? parent.parent : null
++            objectName: cell?.action?.name || "rowCheck"
++            activeFocusOnTab: false
++            focusPolicy: Qt.NoFocus
++            enabled: cell?.action?.enabled !== false
++            checkState: cell?.action?.check === 2 ? Qt.PartiallyChecked : cell?.action?.check ? Qt.Checked : Qt.Unchecked
++            // the host's answer sets the state, the click alone does not
++            nextCheckState: () => checkState
++            Accessible.name: cell?.action?.text || ""
++            onClicked: {
++                const key = root.model.rowKey(cell.row)
++                if (root.state && (root.state.currentKey !== key || root.state.selectedKeys.length !== 1))
++                    root.state.choose(key, 0)
++                if (root.state && root.state.currentColumn !== cell.metadata.key) root.state.set_column(cell.metadata.key)
++                if (!rows.activeFocus) rows.forceActiveFocus()
++                cell.triggerAction(-1)
++            }
++        }
++    }
 +    property var isNewRow: null
 +    // On the first character the host can insert a normal row and return its stable key.
 +    property var materializeNewRow: null
@@ -2177,10 +2371,11 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property real treeLine: ControlMetrics.branchLine
 +    readonly property color treeInk: ControlMetrics.treeInk
 +    readonly property color treeRail: Theme.mix(fill, foreground, 0.12)
-+    // a row's decor (band, depth, kind, open) from its first cell, as the view has it (never a read of the model:
-+    // test_reset_loads_the_view_once); -1 past the rows, null when the view has not made that row (past its edge)
++    // Read the next cell when loaded. Only the bottom edge needs a look ahead:
++    // a recycled delegate must already know how its stem ends when it enters.
 +    function rowDecorOf(row) {
 +        if (row < 0 || row >= rows.rows) return -1
++        if (restoreRow < 0 && rows.bottomRow >= 0 && row === rows.bottomRow + 1) return projection?.rowDecor(row) ?? null
 +        const cell = rows.itemAtCell(Qt.point(0, row))
 +        // A pooled or not-yet-loaded neighbour must not change the shape of the last twig.
 +        return cell && !cell.pooled && cell.row === row ? cell.decor : null
@@ -2188,13 +2383,49 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // bumped when rows come or go and when the view lays them out, so that a leaf that becomes or stops being the last
 +    // asks again
 +    property int treeRevision: 0
-+    // Rows that come and go move (Daniel 10/12/2026, proposals 3, 5, 6 and 9 of 09/12/2026): rows that come (an entry
-+    // opened, a row added, rows pasted) grow from nought, those below coming down with them; rows that go (an entry
-+    // closed, a row removed) close and fade where they were, those below coming up. Theme.motion.FAST with EASE. The
++    readonly property alias branchMotion: branchClock
++    // where the rows' content stands in the scene, asked once for all the contours of the view (TreeBranch.scrollBase)
++    readonly property point branchBase: ControlMetrics.scrollBase(rows.contentItem)
++    TreeBranch.Motion { id: branchClock; onPhaseChanged: root.redraw() }
++    property int collapsingRow: -1
++    // The person's commands are the only changes of the rows that move (rowMotion): the arrow and the keys (toggleAt),
++    // and the host's answer to a command that adds or takes rows, run through commanded() (Daniel 19/12/2026: the «+»
++    // of the insertion row and «Remove rows», proposals 5 and 6 of 10/12/2026), as
++    // `onCellActionRequested: (key, column, choice) => commanded(() => rows.add(key))`; its result is returned. The
++    // menu's commands named in movingCommands (their ids) run the same way. Everything else the host changes (an
++    // edit, a paste, undo, redo, Duplicate) is there at once. `commanding` is true while the host answers.
++    property bool commanding: false
++    property var movingCommands: []
++    function commanded(action) {
++        const was = commanding
++        commanding = true
++        try { return action() } finally { commanding = was }
++    }
++    // without wasOpen, the row's own state: a host's double click opens as the arrow does
++    function toggleAt(key, row, wasOpen = (projection.rowDecor(row) & 1024) !== 0) {
++        const before = projection.countRows()
++        collapsingRow = wasOpen ? row : -1
++        try { commanded(() => toggleRequested(key)) } finally { collapsingRow = -1 }
++        const change = Math.abs(projection.countRows() - before)
++        if (!turnMotionOn || !change) { branchClock.finish(); return }
++        branchClock.start(row, key, !wasOpen, Math.min(change, Math.max(1, rows.bottomRow - row)), !rowMotionOn)
++    }
++    // The arrow turns, then the branch comes out of its tip as an entry opens; closing, the other way round (Daniel
++    // 14 and 16/12/2026, «il tutto fast»: TreeBranch.Motion, within Theme.motion.FAST). Also in a table whose rows are
++    // immediate (`rowMotion: false`): the rows are all there at the first frame, only the drawing moves. Immediate
++    // with less motion; `turnMotion: false` leaves it out.
++    property bool turnMotion: true
++    readonly property bool turnMotionOn: turnMotion && !reducedMotion
++    onTurnMotionOnChanged: if (!turnMotionOn) branchClock.finish()
++    // Rows that open and close move (Daniel 10/12/2026, proposals 3, 5 and 6 of 09/12/2026): the rows of an entry
++    // opened or added by a command grow from nought, those below coming down with them; those of an entry closed or
++    // taken by a command close and fade where they were, those below coming up. Theme.motion.FAST with EASE. The
 +    // model has changed already: the first frame shows the result on its way, and a press, a key or a scroll end the
 +    // motion at once (finishMotion). Immediate with less motion, out of view, for more rows than the view shows, and
-+    // when a frame of the heights costs more than 16 ms (RowExtension). Only rows inserted or removed move: a reset
-+    // (a file opened, a filter, a sort) never does. `rowMotion: false` leaves it out.
++    // when a frame of the heights costs more than 16 ms (RowExtension). Only the person's commands move (toggleAt,
++    // commanded(), `commanding`): rows the host inserts or removes by itself (an edit, a paste, undo, redo, Daniel
++    // 18/12/2026) and a reset (a file opened, a filter, a sort) are there at once, with their cells. `rowMotion:
++    // false` leaves it out.
 +    property bool rowMotion: true
 +    readonly property bool rowMotionOn: rowMotion && !reducedMotion
 +    property int growFirst: -1
@@ -2214,7 +2445,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property var closingRows: []
 +    function motionFits(first, last) {
 +        // never under a cell's text being written: the row made by its first character is there at once
-+        return rowMotionOn && root.visible && sourceSettled && restoreRow < 0 && !resizingColumn && !ControlMetrics.resizing
++        return rowMotionOn && commanding && root.visible && sourceSettled && restoreRow < 0 && !resizingColumn && !ControlMetrics.resizing
 +            && !editor.visible
 +            && rows.rows > 0 && first >= rows.topRow && first <= rows.bottomRow + 1
 +            && last - first < Math.max(1, rows.bottomRow - rows.topRow + 1)
@@ -2238,6 +2469,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    }
 +    // the rows going, as they are drawn, into closingRows: their ground and their texts close and fade over the gap
 +    function closeRows(first, last) {
++        // On an explicit collapse only the visible leaves retract. Bulk
++        // changes still bypass motion and never allocate off-screen ghosts.
++        if (collapsingRow >= 0 && first === collapsingRow + 1) last = Math.min(last, rows.bottomRow)
 +        if (!motionFits(first, last) || first > rows.bottomRow) return
 +        const left = Math.max(0, rows.leftColumn), ghost = []
 +        let top = -1, height = 0
@@ -2436,15 +2670,15 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    function redraw() { revision.changed() }
 +    onHighlightChanged: redraw()
 +    onTotalsChanged: redraw()
-+    onReducedMotionChanged: if (reducedMotion) finishMotion()
++    onRowMotionOnChanged: if (!rowMotionOn) finishMotion()
 +    surfaceKind: "view"
 +    surfaceId: "data-table"
-@@ -85,0 +503,4 @@
+@@ -85,0 +587,4 @@
 +    Accessible.name: root.accessibilityName
 +    headerItem: heading
 +    footerItem: totalRow
 +    barItem: verticalBar
-@@ -87,190 +508,349 @@
+@@ -87,190 +592,392 @@
 -    property alias cellCopy: cellCommands
 -    property string frozenCell: ""
 -    property string frozenRows: ""
@@ -2638,6 +2872,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    TableProjection {
 +        id: projection; sourceModel: root.model; columns: root.columns
 +        viewportUpdatesOnly: true
++        keepVisibleSlots: !root.rowMotion && !root.wholeText
 +        firstVisibleRow: Math.max(0, rows.topRow-1)
 +        lastVisibleRow: rows.bottomRow+1
 +    }
@@ -2669,7 +2904,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // as a column dragged: resizingColumn); the heights and the wrapped texts once at the release
 +    onWidthChanged: { closeText(); if (!ControlMetrics.resizing) { extension.invalidate(); naturalHeights = ({}) } updateColumns() }
 +    Connections { target: ControlMetrics; function onResizingChanged() { if (!ControlMetrics.resizing) { root.refreshMeta(); root.invalidateHeights() } } }
-+    onHeightChanged: rows.forceLayout()
++    // as tall as its rows (fitRows) the height follows the rows' layout: the view loads what comes into it by itself
++    onHeightChanged: if (!fitRows) rows.forceLayout()
 +    onRowHeightChanged: if (rows) rows.forceLayout()
 +    onColumnsChanged: { numericMinimums = ({}); updateColumns(); numericLater.ask() }
 +    onModelChanged: {
@@ -2684,8 +2920,27 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    }
 +    onStateChanged: if (state) { state.bind_model(model); state.set_single_selection(singleSelection); state.set_filter_active(filterActive) }
 +    onFontChanged: { invalidateHeights(); numericLater.ask() }
-+    function invalidateHeights() { rows.clearRowHeights(); closeText(); textTools.invalidate(); naturalHeights = ({}); extension.invalidate(); rows.forceLayout() }
++    function invalidateHeights(columnsChanged = false) {
++        rows.clearRowHeights()
++        // Scrolling can expose a longer number. Updating the natural
++        // widths must not dismiss a draft on the same row and column.
++        if (!columnsChanged || !editor.editing || columnItems[editColumn]?.key !== insertionColumn) closeText()
++        textTools.invalidate()
++        naturalHeights = ({})
++        extension.invalidate()
++        rows.forceLayout()
++        if (editor.visible && editor.editing) followEditor()
++    }
 +    function invalidateRows(first, last, removing) {
++        // Rows still growing told again (a host that tells all its rows again after adding some, as Quotario's book)
++        // go on growing to their heights, or take them at once if their text now asks for others: dropped from the
++        // motion they would stay at nought, and the view would leave them without a cell.
++        let growing = growFirst >= 0 && first <= growLast && last >= growFirst
++        for (let row = Math.max(first, growFirst); growing && row <= Math.min(last, growLast); row++) {
++            const key = model.rowKey(row)
++            delete naturalHeights[key]
++            if (measureRow(row) !== growTargets[key]) { extension.finish(); growing = false }
++        }
 +        // A renumbering can affect thousands of rows with just a few known heights.
 +        // During an extension also visit pending rows, whose heights are not cached yet.
 +        const natural = Object.keys(naturalHeights), grown = Object.keys(rowHeights)
@@ -2696,7 +2951,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        for (let i = 0; i < count; ++i) {
 +            const key = sparse ? cached[i] : model.rowKey(first + i)
 +            const row = sparse ? model.rowForKey(key) : first + i
-+            if (row < first || row > last) continue
++            if (row < first || row > last || growing && row >= growFirst && row <= growLast) continue
 +            const oldHeight = rowHeights[key] ?? naturalHeights[key]
 +            if (oldHeight === undefined && !extension.busy) continue
 +            keys.push(key)
@@ -2744,6 +2999,24 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        extension.startTransition(starts, targets, reducedMotion, Date.now()-start)
 +        rows.forceLayout()
 +    }
++    // Never retain a pooled delegate. Keep the live field, cursor and selection
++    // while the row is outside the viewport, then attach it by identity again.
++    function followEditor(cell) {
++        if (!cell) {
++            if (!editor.visible) return
++            if (!editor.editing) { closeText(); return }
++            cell = rows.itemAtCell(Qt.point(editColumn, editRow))
++            if (!cell || cell.pooled || cell.row !== editRow || cell.column !== editColumn
++                    || model.rowKey(editRow) !== editKey) {
++                editor.attached = false
++                return
++            }
++        }
++        editor.cellX = rows.x + cell.x - rows.contentX
++        editor.cellY = rows.y + cell.y + cell.rowShift - rows.contentY
++        editor.cellWidth = cell.width; editor.cellHeight = cell.height
++        editor.attached = true
++    }
 +    function hideText() {
 +        pendingOpen = null
 +        editor.visible = false; editRow = -1; editColumn = -1
@@ -2774,9 +3047,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        }
 +        insertionKey = ""
 +        editKey = model.rowKey(row); editRow = row; editColumn = column
-+        const point = cell.mapToItem(root.clippingItem, 0, 0)
-+        editor.cellX = point.x; editor.cellY = point.y
-+        editor.cellWidth = cell.width; editor.cellHeight = cell.height
++        followEditor(cell)
 +        editor.textTop = wholeText ? 4 : Math.max(0, (rowHeight - fontMetrics.height) / 2)
 +        editor.alignRight = !!columnItems[column].numeric
 +        editor.lead = cell.lead
@@ -2924,7 +3195,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    Connections { target: root.state
 +        function onChanged() { root.redraw() }
 +        function onBeforeReset() {
-+            root.captureAnchor(); root.closeText(); root.finishClosing()
++            root.captureAnchor(); root.closeText(); root.finishClosing(); branchClock.finish()
 +            // Do not lay out the old rows while the source is resetting. The
 +            // view stays where it is until the reset has settled its row.
 +            root.changingHeights = true
@@ -2971,7 +3242,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        id: totalRow; y: root.height-height-(horizontalBar.visible ? horizontalBar.height : 0); height: root.footerHeight; width: root.width; clip: true
 +        // the band of the totals to the table's right edge, under the bar's lane (Daniel 21/11/2026); the bar over it
 +        Rectangle { anchors.fill: parent; color: Theme.colors.panel; z: -1 }
-+        Row { x: -rows.contentX
++        Row { x: rows.x - rows.contentX
 +            // Keep delegates alive across width changes, including numeric
 +            // measurements delivered while the page is still incubating.
 +            Repeater {
@@ -2980,11 +3251,17 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    required property int index
 +                    readonly property var modelData: root.columnItems[index]
 +                    width: modelData.width; height: totalRow.height; color: Theme.colors.panel
-+                    Text { x: 8; width: parent.width-2*x; text: root.totals[modelData.key] || ""; textFormat: Text.PlainText
-+                        readonly property real requiredWidth: modelData.numeric && implicitWidth > width ? implicitWidth + 2*x : 0
++                    Text {
++                        objectName: "total-" + modelData.key
++                        x: root.leadOf(index, 0)
++                        readonly property real margins: x + root.trailingRoom(index, false)
++                        width: Math.max(0, parent.width - margins)
++                        horizontalAlignment: modelData.numeric ? Text.AlignRight : Text.AlignLeft
++                        text: root.totals[modelData.key] || ""; textFormat: Text.PlainText
++                        readonly property real requiredWidth: modelData.numeric && implicitWidth > width ? implicitWidth + margins : 0
 +                        onRequiredWidthChanged: if (requiredWidth > 0) root.fitNumber(modelData.key, requiredWidth)
 +                        font: root.font; color: Theme.colors.text; anchors.verticalCenter: parent.verticalCenter }
-@@ -278,35 +858,39 @@
+@@ -278,35 +985,47 @@
 -                Arrow { visible: heading.sorted; direction: root.sortAscending ? "up" : "down"; width: Theme.icon.CONTROL; height: Theme.icon.CONTROL     // R592
 -                    anchors.right: parent.right; anchors.rightMargin: Theme.space.S; y: titles.y }
 -                TapHandler { enabled: heading.sortable; onTapped: root.sortBy(heading.column) }
@@ -3033,6 +3310,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    }
 +    TableView {
 +        id: rows; objectName: "dataViewport"
++        readonly property bool panning: panButton.active && dragging && !root.dragKeys.length
++        onPanningChanged: dragGrip.track(rows, panning, Qt.SizeAllCursor)
 +        x: 0; y: root.headerHeight; width: Math.max(0, root.width)
 +        height: Math.max(0, root.height-y-root.footerHeight-(horizontalBar.visible ? horizontalBar.height : 0))
 +        // The Surface carries this bar out of the view to draw it above the cells (barItem); out of its Flickable Qt
@@ -3043,14 +3322,20 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        // In its Flickable Qt lays the bar over the last row (Daniel 20/11/2026, the bar covered the last visible
 +        // row): out of it, at the table's foot, in the room the view and the totals leave it, as the vertical one
 +        QQC.ScrollBar.horizontal: ScrollBar { id: horizontalBar; objectName: "dataHorizontalBar"; fades: false
++            onVisibleChanged: if (root.fitRows) fitLater.ask()
 +            parent: root.clippingItem; z: 3; x: rows.x; y: root.height-height; width: rows.width }
 +        model: projection
++        interactive: !root.fitRows
++        onContentHeightChanged: if (root.fitRows) fitLater.ask()
 +        clip: true; reuseItems: true; boundsBehavior: Flickable.StopAtBounds
 +        animate: false
 +        editTriggers: TableView.NoEditTriggers
 +        pointerNavigationEnabled: false
 +        keyNavigationEnabled: false
 +        columnSpacing: 0; rowSpacing: 0
++        // Never let TableView estimate the widths of columns outside
++        // the viewport. A jump to the end would shift all cells together.
++        contentWidth: root.columnsWidth
 +        columnWidthProvider: column => root.columnItems[column] ? root.columnItems[column].width : 0
 +        rowHeightProvider: row => {
 +            // rows that grow: only theirs is asked, by its place among them (no call to the model for every row)
@@ -3059,7 +3344,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    const i = row - root.growFirst
 +                    return ControlMetrics.movingEdge(root.growOffsets[i + 1], root.growProgress)
 +                         - ControlMetrics.movingEdge(root.growOffsets[i], root.growProgress)
-@@ -314,8 +898,38 @@
+@@ -314,8 +1033,39 @@
 -                Repeater { model: root.columnsInView
 -                    Cell { required property int index
 -                        column: root.firstColumn + index
@@ -3097,7 +3382,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                        height: ghostRow.modelData.height
 +                        sourceComponent: TreeBranch {
 +                            twig: true; last: ghostRow.modelData.last; ink: root.treeInk
-+                            progress: ghostRow.remaining; step: ghostRow.index + 1; steps: root.closingRows.length + 1
++                            progress: branchClock.row === root.closeFrom - 1 ? branchClock.length : ghostRow.remaining
++                            step: ghostRow.index + 1; steps: root.closingRows.length + 1
 +                        }
 +                    }
 +                    Repeater { model: modelData.cells
@@ -3106,7 +3392,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                            x: modelData.x; y: modelData.y; width: modelData.width; text: modelData.text
 +                            font: root.font; color: Theme.colors.text; textFormat: Text.PlainText; elide: modelData.elide
 +                            horizontalAlignment: modelData.right ? Text.AlignRight : Text.AlignLeft }
-@@ -325,8 +939,82 @@
+@@ -325,8 +1075,87 @@
 -            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.line.HAIR; color: Theme.colors.line_soft }
 -            HoverHandler { id: hover }
 -            TapHandler { id: tap
@@ -3122,14 +3408,14 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        }
 +        // a layout the restore makes itself (its forceLayout) never asks for another restore: a row it could not
 +        // place waits for the view's next layout (a scroll, a size, new rows), or the two would ask each other for ever
-+        onLayoutChanged: { root.polishCount++; root.treeRevision++; root.redraw(); if (root.restoreRow >= 0 && !root.restoring) settleLater.ask() }
++        onLayoutChanged: { root.polishCount++; root.treeRevision++; if (!pointer.pressed) pointer.settle(); if (editor.visible && editor.editing) root.followEditor(); root.redraw(); if (root.restoreRow >= 0 && !root.restoring) settleLater.ask() }
 +        onContentYChanged: {
-+            root.closeText(); tipTimer.stop(); tip.visible = false; pointer.overExpander = false
++            root.followEditor(); tipTimer.stop(); tip.visible = false; if (!pointer.pressed) pointer.settle()
 +            if (extension.busy && !root.changingHeights) finishLater.ask()
 +            root.redraw()
 +        }
-+        onMovementStarted: root.finishMotion()
-+        onContentXChanged: { root.closeText(); tipTimer.stop(); tip.visible = false; pointer.overExpander = false; root.redraw() }
++        onMovementStarted: { branchClock.finish(); root.finishMotion() }
++        onContentXChanged: { root.followEditor(); tipTimer.stop(); tip.visible = false; if (!pointer.pressed) pointer.settle(); root.redraw() }
 +        Keys.onPressed: event => root.handleKey(event)
 +        // the table's Esc and Ctrl+A before the window's shortcuts, while they have something to do here
 +        Keys.onShortcutOverride: event => {
@@ -3153,6 +3439,17 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            // the four arrows (Daniel 28/11/2026: «quella croce con 4 frecce quando sto tenendo premuto», only then);
 +            // rows carried keep their label and line and the pointer as it is
 +            property bool overExpander: false
++            // Where the pointer is in the window: it stays while the pointer stays, whatever moves under it. Qt gives
++            // this area no new move when its rows open, close or move and the pointer does not, and its moves come
++            // before the view lays out the rows they bring: every layout looks again (Daniel 18/12/2026, after a
++            // click on the arrow, still, the hand became an arrow)
++            property point scenePoint: Qt.point(0, 0)
++            function settle() {
++                const p = mapFromItem(null, scenePoint.x, scenePoint.y)
++                const at = containsMouse ? rows.cellAtPosition(p, false) : Qt.point(-1, -1)
++                const cell = at.x === 0 && at.y >= 0 ? rows.itemAtCell(at) : null
++                overExpander = !!cell && cell.onExpander(p.x - cell.x)
++            }
 +            // Phased pixel wheels can also set Flickable.dragging. Track the button passively:
 +            // MouseArea.pressed is cancelled when the view takes the mouse grab.
 +            PointHandler {
@@ -3160,13 +3457,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
 +                acceptedButtons: Qt.LeftButton
 +            }
-+            cursorShape: panButton.active && rows.dragging && !root.dragKeys.length ? Qt.SizeAllCursor
-+                       : overExpander && !root.dragKeys.length && !editor.visible ? Qt.PointingHandCursor : Qt.ArrowCursor
-+            function expanderAt(x, y) {
-+                const at = rows.cellAtPosition(Qt.point(x, y), false)
-+                const cell = at.x === 0 && at.y >= 0 ? rows.itemAtCell(at) : null
-+                return !!cell && cell.onExpander(x - cell.x)
-+            }
++            cursorShape: overExpander && !root.dragKeys.length && !editor.visible ? Qt.PointingHandCursor : Qt.ArrowCursor
 +            onExited: { tipTimer.stop(); tip.visible = false; overExpander = false }
 +            // a drag of rows is the table's, not the view's flick
 +            preventStealing: root.rowsMovable
@@ -3194,10 +3485,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                root.state.set_column(root.columnItems[at.x].key)
 +                if (mouse.button === Qt.RightButton) { root.contextRequested(root.chosenKeys); contextMenu.popup() }
 +                else if (at.x === 0 && cell && cell.onExpander(mouse.x - cell.x))
-+                    root.toggleRequested(key)
++                    root.toggleAt(key, at.y, cell.expanded)
 +                else if (root.isNewRow && root.isNewRow(key)) {
 +                    if (root.cellEditable(at.y, at.x)) root.openText(at.y, at.x, 0)
-@@ -334,37 +1022,238 @@
+@@ -334,37 +1163,257 @@
 -                onTapped: if (!root.selectOnPress) root.select(row.source, tap.point.modifiers)
 -                onDoubleTapped: root.rowDoubleClicked(row.source)
 -            }
@@ -3237,9 +3528,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 -        radius: Theme.radius.CONTROL; border.width: Theme.line.HAIR; border.color: Theme.colors.line }
 +                else if (root.state.selectable(key) && mouse.button === Qt.LeftButton && !mouse.modifiers) { pressKey = key; pressPoint = point }
 +            }
++            onPressedChanged: dragGrip.track(this, pressed)
 +            onPositionChanged: mouse => {
 +                hoverPoint = Qt.point(mouse.x,mouse.y)
-+                if (!pressed) overExpander = expanderAt(mouse.x, mouse.y)
++                if (!pressed) { scenePoint = mapToItem(null, mouse.x, mouse.y); settle() }
 +                if (!pressed && !editor.visible) { tip.visible = false; tipTimer.restart() }
 +                if (!pressed || !root.rowsMovable || !pressKey || !(pressedButtons & Qt.LeftButton)) return
 +                const p = mapToItem(root, mouse.x, mouse.y)
@@ -3269,6 +3561,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                // 27/11/2026, «dopo averlo aperto chiuso un po' di volte sparisce il pallino»: the empty field covered
 +                // the first cell, its arrow and the host's marks, until the next click elsewhere)
 +                if (at.x === 0 && cell.onExpander(mouse.x - cell.x)) return
++                if (root.activateOnDoubleClick) {
++                    root.activateRequested(root.model.rowKey(at.y), mouse.modifiers)
++                    return
++                }
 +                const p = cell.textItem.mapFromItem(rows.contentItem, mouse.x, mouse.y)
 +                const rendered = cell.renderedText()
 +                const hit = textTools.hit(rendered, cell.textItem.width, root.font, root.wholeText, p.x, p.y, cell.metadata.numeric)
@@ -3312,6 +3608,13 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        }
 +        if (event.key === Qt.Key_A && control && !shift) { state.select_all(); event.accepted = true; return }
 +        if (event.key === Qt.Key_F2) { openText(row, col, 0); event.accepted = true; return }
++        if (event.key === Qt.Key_Space && !event.modifiers && checkColumn && cellAction && hadCurrent) {
++            const check = cellAction(state.currentKey, checkColumn, true)
++            if (check && check.check !== undefined && check.enabled !== false)
++                cellActionRequested(state.currentKey, checkColumn, -1)
++            event.accepted = true
++            return
++        }
 +        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right || event.key === Qt.Key_Left) {
 +            const decor = projection.rowDecor(row)
 +            const kind = (decor >> 8) & 3, expanded = (decor & 1024) !== 0
@@ -3323,7 +3626,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                while (mother >= 0 && ((projection.rowDecor(mother) >> 1) & 127) >= depth) mother--
 +                if (mother >= 0) { state.choose(model.rowKey(mother), event.modifiers); rows.positionViewAtRow(mother, TableView.Contain) }
 +            } else if (kind === 1 || kind === 2) {
-+                if (event.key !== Qt.Key_Right && event.key !== Qt.Key_Left || event.key === Qt.Key_Right && !expanded || event.key === Qt.Key_Left && expanded) toggleRequested(key)
++                if (event.key !== Qt.Key_Right && event.key !== Qt.Key_Left || event.key === Qt.Key_Right && !expanded || event.key === Qt.Key_Left && expanded) toggleAt(key, row, expanded)
 +            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) activateRequested(key,event.modifiers)
 +            event.accepted = true; return
 +        }
@@ -3345,13 +3648,14 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        event.accepted=true
 +    }
 +    // Keep the shade over the visible cells when the last column leaves spare room.
-+    readonly property real rowsEnd: columnItems.reduce((sum, column) => sum+column.width, 0)-rows.contentX
++    readonly property real columnsWidth: columnItems.reduce((sum, column) => sum + column.width, 0)
++    readonly property real rowsEnd: columnsWidth - rows.contentX
 +    EdgeFades { flickable: rows; spansSurface: false; contentEdge: root.rowsEnd; ground: root.fill; z: 1 }
 +    // The bars' states (thin, wide with the lane, dragged) drawn again by the software compositor as well
 +    Connections { target: verticalBar; function onAppearanceChanged() { root.redraw() } }
 +    Connections { target: horizontalBar; function onAppearanceChanged() { root.redraw() } }
 +    CellText { id: editor; visible: false; z: 10; font: root.font
-+        viewport: rows
++        viewport: rows; frameLayer: root.frameLayer
 +        extendLine: root.expandEdit && !root.wholeText
 +        onDismissed: root.closeText(); onFocusLeft: root.commitText(false, false)
 +        onCommitted: onward => root.commitText(onward) }
@@ -3359,7 +3663,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        window: root.Window.window
 +        editorItem: editor
 +        enabled: editor.visible
-+        onOutside: root.commitText(false, false)
++        onOutside: point => {
++            for (const bar of [verticalBar, horizontalBar])
++                if (bar.visible && bar.contains(bar.mapFromItem(null, point))) return
++            root.commitText(false, false)
++        }
++        onDeactivated: root.commitText(false, false)
 +    }
 +    Connections { target: editor; function onChanged() { root.redraw() } }
 +    onSelectionActiveChanged: redraw()
@@ -3373,7 +3682,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    ToolTip { id: tip; visible: false; delay: 0; placed: true }
 +    Menu { id: contextMenu; objectName: "dataContextMenu"
 +        MenuItem { text: Theme.tr("Cell text"); onTriggered: root.openText(root.currentRow,root.currentColumnIndex,0) }
-+        MenuItem { text: Theme.tr("Copy cell"); onTriggered: root.copy("cell") }
++        MenuItem { objectName: "contextCopyCell"; text: Theme.tr("Copy cell"); onTriggered: root.copy("cell") }
 +        MenuItem { text: Theme.tr("Copy rows"); onTriggered: root.copy("rows") }
 +        MenuItem { text: Theme.tr("Copy description"); onTriggered: root.copy("description") }
 +        MenuItem { objectName: "contextCopyWithHeaders"; text: Theme.tr("Copy with headers")
@@ -3381,7 +3690,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        // A Repeater places its delegates among Menu's static items. Insert the commands after their own rule.
 +        readonly property var shownCommands: root.contextCommands.filter(command => command.shown !== false)
 +        MenuItem { objectName: "contextCut"
-+            text: (root.clipboardMode === "rows" ? root.clipboardActions?.cutRowsText : root.clipboardActions?.cutText) || ""
++            text: root.clipboardActions?.cutRowsText || ""
 +            shown: !!root.clipboardActions
 +            enabled: root.cellClipboard("canCut")
 +            onTriggered: root.cellClipboard("cut") }
@@ -3397,7 +3706,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                objectName: "contextCommand-" + modelData.id
 +                entry: ({text: modelData.textFor(root.chosenKeys.length), enabled: modelData.enabled, note: modelData.note,
 +                         keys: modelData.shortcut ? [modelData.shortcut] : []})
-+                onTriggered: modelData.trigger()
++                onTriggered: root.movingCommands.includes(modelData.id) ? root.commanded(() => modelData.trigger())
++                                                                         : modelData.trigger()
 +            }
 +            onObjectAdded: (index, item) => {
 +                for (let row = 0; row < contextMenu.count; ++row) {
@@ -3478,6 +3788,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/Dialog.qml -->
 ### Controls/Dialog.qml
 
+16/12/2026. La presa di Casa mantiene il puntatore durante il trascinamento anche fuori dal controllo.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Dialog.qml
 +++ Controls/Dialog.qml
@@ -3500,13 +3812,22 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    Reveal { id: revealer }
 +    opacity: visible ? revealer.shown : 1
 +    onClosed: revealer.stop()
-@@ -216 +224 @@
+@@ -190,2 +198,3 @@
+-            property point pressed: Qt.point(0, 0)
+-            onPressed: mouse => { from = root.kept; pressed = mapToItem(null, mouse.x, mouse.y) }
++            property point originPoint: Qt.point(0, 0)
++            onPressed: mouse => { from = root.kept; originPoint = mapToItem(null, mouse.x, mouse.y) }
++            onPressedChanged: dragGrip.track(this, pressed)
+@@ -194 +203 @@
+-                root.carry(from, at.x - pressed.x, at.y - pressed.y) }
++                root.carry(from, at.x - originPoint.x, at.y - originPoint.y) }
+@@ -216 +225 @@
 -            C.ScrollBar.vertical: ScrollBar { fades: false; parent: bodyRoom; x: bodyRoom.width + (root.rightPadding - width) / 2; height: bodyRoom.height }
 +            C.ScrollBar.vertical: ScrollBar { fades: false; parent: bodyRoom; detachedView: view; x: bodyRoom.width + (root.rightPadding - width) / 2; height: bodyRoom.height }
-@@ -220 +228 @@
+@@ -220 +229 @@
 -                height: root.bodyScrolls ? Math.max(view.height, implicitHeight) : view.height
 +                height: root?.bodyScrolls ? Math.max(view.height, implicitHeight) : (view?.height ?? 0)
-@@ -255,2 +263,15 @@
+@@ -255,2 +264,15 @@
 -    footer: Item { visible: root.hasButtons; implicitHeight: Math.max(actions.implicitHeight, others.implicitHeight) + ControlMetrics.dialogPad
 -        Row { id: others; objectName: "dialogActions"; x: ControlMetrics.dialogPad; y: 0; spacing: ControlMetrics.dialogButtonGap
 +    footer: Item {
@@ -3524,14 +3845,14 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        // shown stood over the others until the next frame, and a click went to the last one (Meridiana's window test,
 +        // 12/12/2026). Each row is laid out at once instead.
 +        Row { id: others; objectName: "dialogActions"; x: ControlMetrics.dialogPad; y: parent.workHeight; spacing: ControlMetrics.dialogButtonGap
-@@ -257,0 +279 @@
+@@ -257,0 +280 @@
 +                onItemAdded: others.forceLayout()
-@@ -259,0 +282 @@
+@@ -259,0 +283 @@
 +                    onImplicitWidthChanged: others.forceLayout()
-@@ -261 +284 @@
+@@ -261 +285 @@
 -        Row { id: actions; objectName: "dialogButtons"; anchors.right: parent.right; anchors.rightMargin: ControlMetrics.dialogPad; anchors.top: parent.top; spacing: ControlMetrics.dialogButtonGap
 +        Row { id: actions; objectName: "dialogButtons"; anchors.right: parent.right; anchors.rightMargin: ControlMetrics.dialogPad; y: parent.workHeight; spacing: ControlMetrics.dialogButtonGap
-@@ -263,5 +286,8 @@
+@@ -263,5 +287,8 @@
 -            Button { id: rejectButton; objectName: "dialogReject"; text: root.rejectText; visible: text !== ""; onClicked: root.reject() }
 -            Button { id: acceptButton; objectName: "dialogAccept"; text: root.acceptText; visible: text !== ""; enabled: root.acceptEnabled; onClicked: root.tryAccept() }
 -        }
@@ -3545,10 +3866,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    }
 +    background: Surface {
 +        Component.onCompleted: adoptSoon(); objectName: "dialogFrame"; color: Theme.colors.window
-@@ -277 +303 @@
+@@ -277 +304 @@
 -        z: 1                        // over the head (its carrying area), the body and the foot, in the window's own item
 +        z: (root.header?.z ?? 0) + 1 // adopting the head into the surface can change sibling order
-@@ -322 +348 @@
+@@ -306,0 +334 @@
++                onPressedChanged: dragGrip.track(this, pressed)
+@@ -322 +350 @@
 -    T.Overlay.modal: ModalVeil { }
 +    T.Overlay.modal: ModalVeil { progress: revealer.shown }
 ```
@@ -4231,7 +4554,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/HelpBubble.qml
 +++ Controls/NotePopup.qml
-@@ -4,6 +4,14 @@
+@@ -4,6 +4,19 @@
 -// R597 (Daniel 13/11/2026, study 47, variant 3 without the title): the help of a «?», a bubble anchored to it. It is a
 -// Popup (the menus' frame, shadow and opening) with the pointer turned to its mark: the key's text, the source's line
 -// when there is one, and a foot under a hair line with «Open in the manual» (only once the manual can be opened:
@@ -4246,13 +4569,18 @@ Run the checks with `python -I tools/check_telaio.py`.
 +// grows with what is written up to a cap and then scrolls (GrowingField). Inside margins the kit's least (Theme.space.S),
 +// as wide as the text needs up to ControlMetrics.noteBubble.
 +// - It opens on an item (openOn) with the text it has; the pointer turns to that item.
-+// - Its text is kept, never thrown away: whatever closes it (Esc, Ctrl+Return, a click elsewhere, the keyboard taken
-+//   to another place of the window, a menu or a modal window that comes, the scroll of what holds the item) tells `committed`
-+//   with the text before and after, once, when it changed. An empty text is the app's to read: a note taken away.
-+// - Return breaks the line; Ctrl+Z and Ctrl+Y (also Ctrl+Shift+Z) undo and redo the typing while the text is open.
++// - The keys are the kit's inline editing (Daniel 18/12/2026 on Quotario's note, as CellText): Return confirms and
++//   closes, Shift+Return breaks the line, Esc throws the changes away and closes (a note that was empty stays empty:
++//   the app is told nothing). Ctrl+Z and Ctrl+Y (also Ctrl+Shift+Z) undo and redo the typing while the text is open.
++// - Whatever else closes it keeps the text, never thrown away: Ctrl+Return, a click elsewhere, the keyboard taken to
++//   another place of the window, a menu or a modal window that comes, the scroll of what holds the item, an action.
++//   It tells `committed` with the text before and after, once, when it changed. An empty text is the app's to read: a
++//   note taken away.
++// - The button that opens it opens and closes it: name it in `toggles` (a bar's command, whose press closes the note as
++//   any press outside); its click then asks `toggled()`, true once when that press closed the note.
 +// What the app does with the text (where it is saved, its history of changes, a window of all the notes) is the
 +// app's. docs/31-note-e-commenti.md says when to use it.
-@@ -12,7 +20,8 @@
+@@ -12,7 +25,8 @@
 -    objectName: "helpBubble"
 -    property var entry: ({})
 -    property string helpPlace: "panel"
@@ -4268,18 +4596,39 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    signal actionTriggered(int index)
 +    signal committed(string before, string after)
 +    // what holds the item and scrolls (a table's view): the note closes at the first move, its text kept
-@@ -19,0 +29,38 @@
+@@ -19,0 +34,76 @@
 +    readonly property alias field: field
 +    readonly property string text: field.text
++    // the buttons that open and close it (see the head of this file)
++    property var toggles: []
 +    property string _before: ""
 +    property bool _keepFocusAway: false
++    property bool _cancelled: false
++    property bool _toggled: false
++    // closed in this turn of the events: a toggle's press that comes now is the press that closed it
++    property bool _justClosed: false
++    property Later settled: Later { onTriggered: root._justClosed = false }
 +    function openOn(item, text) {
 +        if (opened && parent === item) return
 +        if (opened) close()
++        _toggled = false
 +        parent = item
 +        _before = text
 +        field.text = text
 +        open()
++    }
++    // Esc: the text as it was when it opened, nothing told
++    function cancel() {
++        if (!opened) return
++        _cancelled = true
++        field.text = _before
++        close()
++    }
++    // the click of a toggle: true once when its press closed the note (it must not open it again)
++    function toggled() {
++        const was = _toggled
++        _toggled = false
++        return was
 +    }
 +    // the keyboard went to the window (checked again a turn later: a focus that only passed through stays)
 +    function closeAway() {
@@ -4301,18 +4650,34 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    align: "center"
 +    gap: Theme.space.XXS
 +    padding: Theme.space.S
-+    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
++    // Esc is the note's own (cancel), not Qt's closing
++    closePolicy: T.Popup.CloseOnPressOutsideParent
 +    onOpened: { _keepFocusAway = false; field.area.forceActiveFocus(); field.area.cursorPosition = field.area.length }
-+    onClosed: commit()
++    onClosed: {
++        _justClosed = true
++        settled.ask()
++        if (_cancelled) _cancelled = false
++        else commit()
++    }
 +    // the closings a turn later, out of the signal that asked them: the note's own (Later), they go with it
 +    property Later closeLater: Later { onTriggered: root.close() }
 +    property Later awayLater: Later { onTriggered: root.closeAway() }
-@@ -25,2 +72,2 @@
++    // a toggle pressed while the note is open, or just closed by that very press (the press outside closes the note
++    // before the button hears it, in the same turn of the events)
++    property Instantiator toggler: Instantiator {
++        model: root.toggles
++        delegate: Connections {
++            required property var modelData
++            target: modelData
++            ignoreUnknownSignals: true
++            function onPressed() { root._toggled = root.opened || root._justClosed }
++        }
++    }
+@@ -25,13 +115,12 @@
 -            function onContentYChanged() { root.close() }
 -            function onContentXChanged() { root.close() }
-+            function onContentYChanged() { root.closeLater.ask() }
-+            function onContentXChanged() { root.closeLater.ask() }
-@@ -29,9 +76,8 @@
+-        }
+-    }
 -    side: placing.side
 -    align: placing.align
 -    pointer: placing.pointer
@@ -4322,6 +4687,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    closePolicy: T.Popup.CloseOnPressOutsideParent
 -    padding: Theme.space.L
 -    bottomPadding: foot.visible ? 0 : Theme.space.L
++            function onContentYChanged() { root.closeLater.ask() }
++            function onContentXChanged() { root.closeLater.ask() }
++        }
++    }
 +    // as wide as the longest line of the text or the title's row, between the room of the title's row and the cap
 +    FontMetrics { id: textMetrics; font: field.area.font }
 +    readonly property real textWidth: {
@@ -4330,14 +4699,17 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            widest = Math.max(widest, textMetrics.advanceWidth(line))
 +        return Math.ceil(widest) + field.area.leftPadding + field.area.rightPadding + 2
 +    }
-@@ -39 +85,3 @@
+@@ -39 +128,3 @@
 -        implicitWidth: ControlMetrics.helpBubble - root.leftPadding - root.rightPadding
 +        id: body
 +        implicitWidth: Math.min(ControlMetrics.noteBubble - root.leftPadding - root.rightPadding,
 +                                Math.max(titleText.implicitWidth + Theme.space.XXS + actionRow.implicitWidth, root.textWidth))
-@@ -40,0 +89,14 @@
+@@ -40,0 +132,17 @@
 +        Accessible.role: Accessible.Dialog
 +        Accessible.name: root.title
++        // Esc from anywhere in the note (its text, an action's button): the changes thrown away
++        Keys.onEscapePressed: event => { root.cancel(); event.accepted = true }
++        Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true }
 +        // the keyboard taken to the window (a row chosen in a table, Tab out): the note closes, its text kept; a menu or
 +        // a tooltip of Qt's overlay (the text's own menu) is not the window
 +        Connections {
@@ -4350,7 +4722,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                root.awayLater.ask()
 +            }
 +        }
-@@ -44,14 +106,9 @@
+@@ -44,14 +152,9 @@
 -            spacing: Theme.space.S
 -            ReadableText { objectName: "helpBubbleText"; width: parent.width; text: root.entry.text || ""
 -                wrapMode: Text.Wrap }
@@ -4374,7 +4746,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                Label { id: titleText; objectName: "notePopupTitle"; text: root.title; textStyle: "caption"; color: Theme.colors[spec.tone]
 +                    width: parent.width - actionRow.width - (actionRow.width > 0 ? parent.spacing : 0)
 +                    anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight }
-@@ -59,9 +116,34 @@
+@@ -59,9 +162,16 @@
 -                    id: actions
 -                    x: ControlMetrics.helpFoot - root.leftPadding
 -                    y: Theme.line.HAIR + ControlMetrics.helpFoot
@@ -4400,8 +4772,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                            onClicked: { root.close(); root.actionTriggered(index) }
 +                        }
 +                    }
-+                }
-+            }
+@@ -69,0 +180,25 @@
 +            GrowingField {
 +                id: field
 +                objectName: "notePopupText"
@@ -4409,19 +4780,30 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                maxLines: ControlMetrics.growLines + 2
 +                placeholderText: root.placeholderText
 +                Accessible.name: root.title
++                // Return and Esc are the note's, before any shortcut of the window (an app's Return or Esc on a table)
++                onShortcutOverride: event => {
++                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Escape)
++                        event.accepted = true
++                }
 +                onKeyPressed: event => {
 +                    const control = event.modifiers & Qt.ControlModifier
-+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && control) {
-+                        root.close(); event.accepted = true
-+                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
++                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ShiftModifier)) {
 +                        field.insertLineBreak(); event.accepted = true
++                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
++                        root.close(); event.accepted = true
++                    } else if (event.key === Qt.Key_Escape) {
++                        root.cancel(); event.accepted = true
 +                    } else if (event.key === Qt.Key_Y && control) {
 +                        field.area.redo(); event.accepted = true
 +                    }
++                }
++            }
 ```
 
 <!-- Controls/InfoGroup.qml -->
 ### Controls/InfoGroup.qml
+
+Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). L'elemento ha il suo `ContextTap`, che apre lo stesso menu con il tasto destro; `C.ContextMenu` resta per la tastiera. La descrizione della colonna si apre da `openTextMenu` della colonna; il valore copiabile sopra di essa risponde per primo. Prova: `tests/casa/test_context_tap.py`.
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/InfoGroup.qml
@@ -4485,6 +4867,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                            Icon { iconName: "symbol:warn"; y: (parent.height - height) / 2; width: root.markSide; height: root.markSide; dimDisabled: false }
 +                            Label { x: root.markSide + Theme.space.XS; width: Math.max(0, parent.width - x); height: parent.height
 +                                text: slot.info.alarm || ""; textStyle: "secondary"; color: Theme.colors.text; elide: Text.ElideRight }
+@@ -75,0 +117,2 @@
++                function openTextMenu(x, y) { const menu = C.ContextMenu.menu; if (!menu.visible) menu.popup(slot, x, y) }
++                ContextTap { onRequested: position => slot.openTextMenu(position.x, position.y) }
 ```
 
 <!-- Controls/List.qml -->
@@ -4631,8 +5016,109 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    Label { id: suffix; objectName: "numberUnit"; text: root.emptyMeansMinimum && root.showsSpecial ? "" : root.unit; enabled: root.enabled; x: root.width - root.rightPadding + 3
 ```
 
+<!-- Controls/AccordionPage.qml -->
+### Controls/AccordionPage.qml
+
+18/12/2026. Componente nuovo del kit, derivato da PanelPage sul modello della scheda destra di Impianto di Meridiana (PlantSide.qml): sezioni di una pagina, una sola aperta alla volta, ciascuna alta quanto il contenuto, teste sempre in vista, una sezione indipendente in testa.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/PanelPage.qml
++++ Controls/AccordionPage.qml
+@@ -1,0 +2 @@
++import Casa.Theme
+@@ -3,20 +4,67 @@
+-// R631 (Daniel 15/11/2026, the Plant panel beside Properties: «dove sarebbe l'armonizzazione e la centralizzazione
+-// richiesta?»): the one body of a side panel (Properties, Plant, the data of Production, Consumption and Balance,
+-// Deliverables). It is the panel's only scroll (R601: nothing scrolls inside it, no section has a bar of its own), its
+-// bar at the right of the card's body, outside the sections; the sections are its children (or a form's, laid as wide
+-// as it), with its gaps (ControlMetrics.panelGap), never margins of their own; a group inside a section is a nested
+-// M.Section (the title on its line, docs/design/sistema-grafico.md, «Gruppo dentro un gruppo»). Guards:
+-// tests/quick/shell/test_pannelli_r631.py.
+-// R637: no margins of its own either: the card keeps ControlMetrics.cardMargin round it on the four sides
+-// (Shell/DockPanel.qml), and the page's bar stands centred in the card's margin at its right (barInMargin).
+-// R633: the heads of its sections always in view while it scrolls (HeldHeads.qml). Guards:
+-// tests/quick/shell/test_testate_r633.py.
+-ScrollPage {
+-    // what the guard reads: this page is a panel's body
+-    readonly property bool panelBody: true
+-    leftMargin: 0
+-    rightMargin: 0
+-    air: 0
+-    barInMargin: true
+-    spacing: ControlMetrics.panelGap
+-    keepHeads: true
++// Daniel 18/12/2026 (Quotario, «Sottoschede come la scheda destra di Impianto in Meridiana»): the parts of a side panel
++// are not tabs but the sections of one page, as Meridiana's Plant (gui/qml/Meridiana/Plant/PlantSide.qml, R277, R631):
++//  - the panel's only scroll (PanelPage, the body of every side panel), its sections in the order of the work;
++//  - one open at a time: a click on the head of the open one closes it, on another opens that one and closes the first;
++//  - each as tall as what it holds, nothing scrolls inside it (R601); the heads stay in view while it scrolls (R633,
++//    HeldHeads); another section opened brings the page back to its top, where the heads are;
++//  - an independent section may stand first (`lead`, Meridiana's Products): it opens and closes by itself.
++// A body is made when its section is first opened and kept (WholeLoader, R625); it reads its entry as `parent.entry`.
++//     M.AccordionPage {
++//         sections: [{key: "build", title: qsTr("How the price is built"), help: "", density: "flush", body: build}, …]
++//         open: backend.section; onToggled: key => backend.section = key
++//     }
++PanelPage {
++    id: root
++    // [{key, title, help: a help key or "", density: Section's ("form" if not said), name: the head's objectName,
++    //   body: a Component (`body` below if not said)}]
++    property var sections: []
++    property Component body: null
++    // the key of the open section, "" when all are closed; an owner that keeps it binds it and follows `toggled`
++    property string open: sections.length ? sections[0].key : ""
++    property Component lead: null
++    property string leadTitle: ""
++    property string leadName: ""
++    property string leadHelp: ""
++    signal toggled(string key)
++    function toggle(key) { open = open === key ? "" : key; toggled(open) }
++    function show(key) { if (open !== key) { open = key; toggled(open) } }
++    onOpenChanged: contentY = 0
++    Section {
++        objectName: "accordionLead"
++        visible: root.lead !== null
++        width: parent.width
++        title: root.leadTitle
++        headName: root.leadName || "section:" + root.leadTitle
++        helpId: root.leadHelp
++        density: "form"
++        Loader { width: parent.width; active: root.lead !== null; sourceComponent: root.lead }
++    }
++    Repeater {
++        model: root.sections
++        Section {
++            id: section
++            required property var modelData
++            width: parent.width
++            title: modelData.title
++            headName: modelData.name || "section:" + modelData.key
++            density: modelData.density || "form"
++            helpId: modelData.help || ""
++            expanded: root.open === modelData.key
++            onToggled: root.toggle(modelData.key)
++            WholeLoader {
++                id: made
++                objectName: "accordionBody_" + section.modelData.key
++                readonly property var entry: section.modelData
++                readonly property string key: section.modelData.key
++                // an empty body has no height, and its section would stay shut on nothing: made once first opened
++                property bool opened: false
++                shown: section.expanded && root.visible
++                onShownChanged: if (shown) opened = true
++                Component.onCompleted: if (shown) opened = true
++                wanted: opened
++                width: parent.width
++                height: item ? item.implicitHeight : 0
++                sourceComponent: section.modelData.body || root.body
++            }
++        }
++    }
+```
+
 <!-- Controls/PanelPage.qml -->
 ### Controls/PanelPage.qml
+
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/PanelPage.qml
@@ -4681,6 +5167,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    readonly property real minWidth: { const revision = Theme.revision; return counting && minText ? themeTokens.countPill(level, minText).width : 0 }
 +    readonly property var paint: { const revision = Theme.revision; return counting ? _casa_tokens.countPill(level, text) : null }
 +    readonly property real minWidth: { const revision = Theme.revision; return counting && minText ? _casa_tokens.countPill(level, minText).width : 0 }
+@@ -62 +62 @@
+-    Icon { visible: root.counting; name: root.counting ? "symbol:" + root.level : ""; dimDisabled: false; x: 6; y: (parent.height-height)/2; width: 12; height: 12 }
++    Icon { visible: root.counting; name: root.counting ? "symbol:" + root.level : ""; dimDisabled: false; centerInk: true; x: 6; y: (parent.height-height)/2; width: 12; height: 12 }
 @@ -76 +76 @@
 -        focusPolicy: Qt.TabFocus
 +        focusPolicy: root.focusPolicy
@@ -4738,50 +5227,58 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/ScrollBar.qml -->
 ### Controls/ScrollBar.qml
 
+16/12/2026. La presa di Casa mantiene il puntatore durante il trascinamento anche fuori dal controllo.
+
+Il cursore conserva il pixel della cornice anche quando si allarga al passaggio del puntatore o durante la presa.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/ScrollBar.qml
 +++ Controls/ScrollBar.qml
-@@ -11,0 +12,5 @@
+@@ -5,0 +6 @@
++    onPressedChanged: dragGrip.track(this, pressed, Qt.ArrowCursor)
+@@ -11,0 +13,5 @@
 +    readonly property bool edgeToEdge: {
 +        for (let up = parent; up; up = up.parent)
 +            if (up.edgeToEdge !== undefined) return up.edgeToEdge
 +        return false
 +    }
-@@ -13 +18,2 @@
+@@ -13 +19,4 @@
 -    readonly property real thumbWidth: wide ? ControlMetrics.marginThumbHover : ControlMetrics.marginThumb
-+    readonly property real thumbWidth: !wide ? ControlMetrics.marginThumb
-+        : inMargin ? Math.min(ControlMetrics.marginThumbHover, ControlMetrics.cardMargin) : ControlMetrics.marginThumbHover
-@@ -23,2 +29,2 @@
++    // The card's frame owns its last pixel at every size, including while dragging.
++    readonly property real _frameRoom: inMargin || edgeToEdge ? Theme.line.HAIR : 0
++    readonly property real thumbWidth: Math.max(0, Math.min(
++        wide ? ControlMetrics.marginThumbHover : ControlMetrics.marginThumb, _across - _frameRoom))
+@@ -23,2 +32,2 @@
 -    // between the content and that line, on the device's pixels (Daniel 17/11/2026: «la barra di scorrimento non è
 -    // perfettamente centrata nel suo spazio»: 5 pixels of air on the content's side, 3 on the border's, at scale 2)
 +    // between the content and that line, on the device's pixels (Daniel 17/11/2026: Â«la barra di scorrimento non Ã¨
 +    // perfettamente centrata nel suo spazioÂ»: 5 pixels of air on the content's side, 3 on the border's, at scale 2)
-@@ -27 +33 @@
+@@ -27 +36 @@
 -        : Math.round((width - (inMargin ? Theme.line.HAIR : 0) - _thumb) / 2 * _ratio) / _ratio
-+        : Math.round((width - (inMargin || edgeToEdge ? Theme.line.HAIR : 0) - _thumb) / 2 * _ratio) / _ratio
-@@ -40 +45,0 @@
++        : Math.round((width - _frameRoom - _thumb) / 2 * _ratio) / _ratio
+@@ -40 +48,0 @@
 -    // the list sits in a frame of its own (closed sides): the shadow at its ends instead of the dissolve (EdgeFades)
-@@ -42,0 +48 @@
+@@ -42,0 +51 @@
 +    property bool panelRebound: false
-@@ -48,3 +54,2 @@
+@@ -48,3 +57,2 @@
 -        if (fadesOf) _fades = fadeMaker.createObject(fadesOf, {flickable: fadesOf, spansSurface: !root.framed,
 -                                                               shadowFrame: Qt.binding(() => root.shadowFrame),
 -                                                               barRoom: parent === fadesOf ? Theme.size.SCROLLBAR : 0})
 +        if (fadesOf) _fades = fadeMaker.createObject(fadesOf, {flickable: fadesOf, spansSurface: Qt.binding(() => !root.framed),
 +                                                   shadowFrame: Qt.binding(() => root.shadowFrame), barRoom: parent === fadesOf ? Theme.size.SCROLLBAR : 0})
-@@ -56,0 +62,2 @@
+@@ -56,0 +65,2 @@
 +    // A reparented bar can lose the implicit link. Leave native wheel handling on those views.
 +    property Flickable detachedView: null
-@@ -64 +71,4 @@
+@@ -64 +74,4 @@
 -            scrolling = scrollingMaker.createObject(flickable, {flickable: flickable})
 +            scrolling = ControlMetrics.scrollingMaker.createObject(flickable, {flickable: flickable,
 +                panelRebound: Qt.binding(() => root.panelRebound)})
 +        else if (detachedView)
 +            scrolling = ControlMetrics.watchTouchpad(detachedView)
-@@ -67 +77 @@
+@@ -67 +80 @@
 -    Component { id: scrollingMaker; Scrolling { } }
 +    onDetachedViewChanged: if (_made) _scroll()
-@@ -79 +89,3 @@
+@@ -79 +92,3 @@
 -        enabled: root.scrolling !== null && root.orientation === Qt.Vertical
 +        enabled: root.scrolling !== null && root.scrolling.enabled && root.orientation === Qt.Vertical
 +        orientation: root.scrolling ? root.scrolling.orientation : Qt.Vertical
@@ -4790,6 +5287,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 
 <!-- Controls/ScrollPage.qml -->
 ### Controls/ScrollPage.qml
+
+18/12/2026. barOverContent: la pagina larga quanto è, la barra nel suo margine destro sopra il contenuto (i risultati di Meridiana a filo).
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/ScrollPage.qml
@@ -4804,20 +5303,25 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    shareMask: true
 +    fill: "transparent"
 +    borderWidth: 0
-@@ -40,0 +45,4 @@
+@@ -40,0 +45,8 @@
++    // A page whose content meets its sides (Meridiana's results, Daniel 18/12/2026: the charts' section edge to edge of
++    // the card): the page as wide as it is, and the bar in its own right margin over it (the content keeps that margin
++    // free; only the lines and the tables that meet the edge pass under it)
++    property bool barOverContent: false
 +    // Keep the content centred when the bar uses an internal lane, even while the bar is hidden.
 +    property bool balanceLane: false
 +    readonly property bool usesMargin: barInMargin && !edgeToEdge
-+    readonly property real lane: usesMargin ? 0 : Theme.size.SCROLLBAR
-@@ -55,0 +64 @@
++    readonly property real lane: usesMargin || barOverContent ? 0 : Theme.size.SCROLLBAR
+@@ -55,0 +68 @@
 +        objectName: "surfaceScroll"
-@@ -57 +66 @@
+@@ -57 +70 @@
 -        width: Math.max(0, root.width - (root.barInMargin ? 0 : Theme.size.SCROLLBAR))
 +        width: Math.max(0, root.width - root.lane)
-@@ -64 +73 @@
+@@ -64 +77,2 @@
 -            inMargin: root.barInMargin; x: view.width; height: root.height }
-+            inMargin: root.usesMargin; x: view.width; height: root.height }
-@@ -67,2 +76,2 @@
++            inMargin: root.usesMargin || root.barOverContent; x: root.barOverContent ? root.width - width : view.width
++            height: root.height }
+@@ -67,2 +81,2 @@
 -            x: root.leftMargin
 -            width: Math.max(0, view.width - root.leftMargin - root.rightMargin)
 +            x: root.leftMargin + (root.balanceLane ? root.lane : 0)
@@ -4827,12 +5331,16 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/SplitCards.qml -->
 ### Controls/SplitCards.qml
 
+16/12/2026. La presa di Casa mantiene il puntatore durante il trascinamento anche fuori dal controllo.
+
+18/12/2026. seam: le schede si incontrano su un filo del tema; la presa (grip) è più larga del filo e sta sopra le due schede; il puntatore del divisore solo sulla presa; il filo nell'accento quando è tenuto, a fuoco o sotto il puntatore. weights: le quote iniziali, a cui torna il doppio clic.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/SplitHandle.qml
 +++ Controls/SplitCards.qml
 @@ -2 +1,0 @@
 -import QtQuick.Templates as T
-@@ -4 +3,9 @@
+@@ -4 +3,13 @@
 -Rectangle {
 +// A page made of two or more cards, one above the other (or side by side with orientation Qt.Horizontal), and between
 +// two of them a divider that the pointer and the keys move (Daniel 21/11/2026, Quotario's price list: two tables with a
@@ -4841,9 +5349,13 @@ Run the checks with `python -I tools/check_telaio.py`.
 +// key: one for each page that gives one). The divider is the gap between the panels of the workbench (Theme.layout.GAP),
 +// drawn as SplitHandle, with the accent line of the workbench's handles while it is held. Up and Down (Left and Right)
 +// on a divider with the focus move it by a step; a double click shares the room out evenly again.
++// `seam`: views that meet edge to edge (Meridiana's plan and 3D, Daniel 14/12/2026: «bordo a bordo con un bel
++// divisore»): the cards part at a hair of the theme's line, the grip is `grip` wide across it and lies over both cards,
++// and the pointer takes the divider's shape only on the grip. The hair takes the accent while held, focused or under
++// the pointer. `weights`: the shares of a split never moved (a double click comes back to them), equal when empty.
 +Item {
 +    id: root
-@@ -6,4 +13,116 @@
+@@ -6,4 +17,129 @@
 -    implicitWidth: Theme.space.M
 -    implicitHeight: Theme.space.M
 -    color: "transparent"
@@ -4851,6 +5363,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property string memoryKey: ""
 +    property real least: Theme.size.PANEL_MIN
 +    readonly property real step: Theme.space.XL
++    property bool seam: false
++    property real grip: Theme.line.HAIR + 2 * Theme.space.XS
++    property var weights: []
 +    default property alias cards: holder.data
 +    // Qt propagates an ancestor's visibility one child at a time. Keep the last
 +    // complete split until all cards have their own visibility back.
@@ -4858,18 +5373,19 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property bool across: orientation === Qt.Horizontal
 +    readonly property real span: Math.max(0, across ? width : height)
 +    readonly property int dividerCount: Math.max(0, shown.length - 1)
-+    readonly property real gap: dividerCount ? Math.min(Theme.layout.GAP, span / dividerCount) : Theme.layout.GAP
++    readonly property real gap: seam ? Theme.line.HAIR
++                                : dividerCount ? Math.min(Theme.layout.GAP, span / dividerCount) : Theme.layout.GAP
 +    readonly property real room: Math.max(0, span - gap * dividerCount)
 +    readonly property real minimum: shown.length ? Math.min(Math.max(0, least), room / shown.length) : 0
 +    property var shares: []
 +    readonly property string sizeKey: memoryKey ? "split:" + memoryKey : ""
-+    function weights() {
++    function chosen() {
 +        const kept = DialogSizes.sizes[sizeKey]
 +        const list = shares.length === shown.length ? shares : kept && kept.length === shown.length ? kept : []
-+        return list.length ? list : shown.map(() => 1)
++        return list.length ? list : weights.length === shown.length ? weights : shown.map(() => 1)
 +    }
 +    readonly property var layout: {
-+        const w = weights(), sum = w.reduce((a, b) => a + b, 0) || 1
++        const w = chosen(), sum = w.reduce((a, b) => a + b, 0) || 1
 +        let remaining = room
 +        let at = 0
 +        // Leave enough room for the following cards. The last one takes the exact remainder.
@@ -4895,7 +5411,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        if (!sizeKey || room <= 0) return
 +        const next = Object.assign({}, DialogSizes.sizes); next[sizeKey] = extents(); DialogSizes.sizes = next
 +    }
-+    function even() { shares = shown.map(() => 1); keep() }
++    function even() { shares = weights.length === shown.length ? weights.slice() : shown.map(() => 1); keep() }
 +    Item {
 +        id: holder
 +        anchors.fill: parent
@@ -4933,27 +5449,36 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            objectName: "splitDivider" + index
 +            orientation: root.across ? Qt.Vertical : Qt.Horizontal
 +            readonly property real at: root.layout[index + 1] ? root.layout[index + 1].start - root.gap : 0
-+            x: root.across ? at : 0
-+            y: root.across ? 0 : at
-+            width: root.across ? root.gap : root.width
-+            height: root.across ? root.height : root.gap
++            readonly property real reach: root.seam ? Math.max(root.gap, root.grip) : root.gap
++            readonly property real lead: (reach - root.gap) / 2
++            readonly property bool lit: drag.pressed || Theme.focusRing(divider) || root.seam && drag.containsMouse
++            x: root.across ? at - lead : 0
++            y: root.across ? 0 : at - lead
++            width: root.across ? reach : root.width
++            height: root.across ? root.height : reach
 +            activeFocusOnTab: true
 +            Accessible.role: Accessible.Separator
 +            Keys.onUpPressed: { root.move(index, -root.step); root.keep() }
 +            Keys.onLeftPressed: { root.move(index, -root.step); root.keep() }
 +            Keys.onDownPressed: { root.move(index, root.step); root.keep() }
 +            Keys.onRightPressed: { root.move(index, root.step); root.keep() }
-+            Rectangle { objectName: "splitDividerLine"; anchors.centerIn: parent; color: Theme.colors.accent
++            Rectangle { objectName: "splitDividerLine"
++                x: root.across ? (root.seam ? divider.lead : Math.round((parent.width - width) / 2)) : 0
++                y: root.across ? 0 : (root.seam ? divider.lead : Math.round((parent.height - height) / 2))
++                color: divider.lit ? Theme.colors.accent : Theme.colors.line
++                Behavior on color { ColorAnimation { duration: Theme.reducedMotion ? 0 : Theme.motion.QUICK } }
 +                width: root.across ? Theme.line.HAIR : parent.width; height: root.across ? parent.height : Theme.line.HAIR
-+                visible: drag.pressed || Theme.focusRing(divider) }
++                visible: root.seam || divider.lit }
 +            MouseArea {
 +                id: drag
 +                anchors.fill: parent
++                hoverEnabled: root.seam
 +                cursorShape: root.across ? Qt.SplitHCursor : Qt.SplitVCursor
 +                property real start
 +                property real first
 +                onPressed: mouse => { const p = mapToItem(root, mouse.x, mouse.y); start = root.across ? p.x : p.y
 +                    first = root.extents()[divider.index]; divider.forceActiveFocus(Qt.MouseFocusReason) }
++                onPressedChanged: dragGrip.track(this, pressed)
 +                onPositionChanged: mouse => {
 +                    if (!pressed) return
 +                    const p = mapToItem(root, mouse.x, mouse.y)
@@ -4969,10 +5494,31 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/TextField.qml -->
 ### Controls/TextField.qml
 
+Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). L'elemento ha il suo `ContextTap`, che apre lo stesso menu con il tasto destro; `C.ContextMenu` resta per la tastiera. Prova: `tests/casa/test_context_tap.py`.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/TextField.qml
 +++ Controls/TextField.qml
-@@ -31,0 +32,13 @@
+@@ -23 +23,15 @@
+-    Keys.forwardTo: [textKeys]
++    property var suggestions: null
++    Keys.forwardTo: suggestionList.item ? [suggestionList.item, textKeys] : [textKeys]
++    Loader {
++        id: suggestionList
++        active: root.enabled && !root.readOnly && !!root.suggestions
++        sourceComponent: TextSuggestions {
++            field: root
++            source: root.suggestions
++            onChosen: value => {
++                root.text = value
++                root.cursorPosition = root.length
++                root.textEdited()
++            }
++        }
++    }
+@@ -27,0 +42 @@
++    ContextTap { onRequested: position => root.openTextMenu(position.x, position.y) }
+@@ -31,0 +47,13 @@
 +    // the field's «?» at its right end (Daniel 21/11/2026, the help of a search, as Meridiana's): the help of `helpKey`
 +    // (Help.show, services['help'] or the host's helpBook) in its bubble beside the field
 +    property string helpKey: ""
@@ -4986,10 +5532,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            root.textEdited()
 +        }
 +    }
-@@ -37 +50 @@
+@@ -37 +65 @@
 -    rightPadding: ControlMetrics.fieldInset
 +    rightPadding: ControlMetrics.fieldInset + (fieldHelp.visible ? fieldHelp.width : 0)
-@@ -49 +62,2 @@
+@@ -49 +77,2 @@
 -    Label { x: root.leftPadding; anchors.baseline: parent.baseline; width: root.availableWidth; verticalAlignment: Text.AlignTop
 +    Label { x: root.leftPadding; anchors.baseline: parent.baseline
 +        width: Math.max(0, root.width - root.leftPadding - root.rightPadding); verticalAlignment: Text.AlignTop
@@ -5061,6 +5607,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 
 <!-- Controls/Surface.qml -->
 ### Controls/Surface.qml
+
+18/12/2026. capCorners copre gli angoli fuori dalla curva della cornice con il colore del fondo dietro la superficie, senza layer: per i contenuti a filo che costerebbero una maschera a ogni fotogramma (la pianta e il 3D di Meridiana, «bordo a bordo»).
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/EdgeFades.qml
@@ -5134,10 +5682,15 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        for (let up = parent; up; up = up.parent) {
 +            if (up.flushZone !== undefined) return up.flushZone
 +            if (up.surfaceKind !== undefined) break
-@@ -51,0 +27,119 @@
+@@ -51,0 +27,134 @@
 +        return false
 +    }
-+    readonly property bool needsMask: maskContent && !edgeToEdge && !sharesSurface
++    // Content that meets the corners and would cost a layer at every frame (the plan and the 3D view, Daniel 14/12/2026:
++    // «bordo a bordo»): the corners outside the frame's curve are covered with the ground behind the surface instead,
++    // a ring cut by the surface's own rectangle, under the frame. No layer, no texture of the whole content.
++    property bool capCorners: false
++    property color capColor: Theme.colors.window
++    readonly property bool needsMask: maskContent && !capCorners && !edgeToEdge && !sharesSurface
 +    property bool rounded: true
 +    readonly property real radius: !rounded || edgeToEdge ? 0 : surfaceKind === "card" ? Theme.radius.CARD
 +                                  : surfaceKind === "view" ? Theme.radius.CONTROL : Theme.radius.CONTROL
@@ -5251,6 +5804,16 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        // Keep ownership of the source while hidden; the raster itself only captures when visible.
 +        RasterSurface { id: raster; anchors.fill: parent
 +            source: root.software && root.needsMask ? contents : null; visible: source !== null }
++        Item {
++            objectName: "surfaceCaps"
++            anchors.fill: parent; clip: true; visible: root.capCorners && root.radius > 0
++            Rectangle {
++                readonly property real reach: root.radius
++                x: -reach; y: -reach; width: parent.width + 2 * reach; height: parent.height + 2 * reach
++                color: "transparent"; radius: root.radius + reach
++                border.width: reach; border.color: root.capColor
++            }
++        }
 +        // The frame is a sibling above the entire content, including opaque slots.
 +        Rectangle { id: frame; anchors.fill: parent; color: "transparent"; radius: root.radius; visible: root.frameVisible
 +            border.color: root.borderColor; border.width: root.edgeToEdge ? 0 : root.borderWidth; z: 1000000 }
@@ -5258,6 +5821,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 
 <!-- Controls/Table.qml -->
 ### Controls/Table.qml
+
+Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). L'elemento ha il suo `ContextTap`, che apre lo stesso menu con il tasto destro; `C.ContextMenu` resta per la tastiera. Ciò che il destro fa sulla riga (selezione o cella da copiare) sta in `menuRequested`, chiamata dal `ContextTap` e da `C.ContextMenu`. Prova: `tests/casa/test_context_tap.py`.
+
+Le righe riservano la larghezza dei comandi prima di troncare o avvolgere il testo. Le cifre sono tabulari. Nella tabella a filo le ombre attraversano anche la corsia di scorrimento.
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Table.qml
@@ -5295,31 +5862,43 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    signal rowMenuRequested(int index)
 +    // a click in the view where there is no row (R663: the Checks let the check in hand go)
 +    signal backgroundTapped()
-@@ -118 +131,2 @@
+@@ -90,0 +104,9 @@
++    // the right button or the menu key on a row (its ContextTap, its C.ContextMenu): the row's menu selects it, the
++    // values' one holds the cell under the point for Copy
++    function menuRequested(source, position) {
++        root.forceActiveFocus(Qt.PopupFocusReason)
++        if (root.rowMenu) { root.select(source); root.rowMenuRequested(source); return }
++        let column = 0
++        while (column + 1 < root.columns.length && root.columnLeft(column + 1) <= position.x) ++column
++        root.freezeCell(source, column)
++    }
+@@ -118 +140,2 @@
 -        onClosed: { textEditing.deactivateMenu(valueMenu); rowCommands.end() }
 +        onClosed: { textEditing.deactivateMenu(valueMenu); rowCommands.end(); endLater.ask() }
 +        property Later endLater: Later { onTriggered: rowCommands.finishEnd() }
-@@ -134 +148 @@
+@@ -134 +157 @@
 -        const weights = columns.map(col => col.weight || 1)
 +        const weights = columns.map(col => col.weight ?? 1)
-@@ -147,2 +161,3 @@
+@@ -147,2 +170,3 @@
 -    function columnWidth(index) { return widths[index] || 0 }
 -    function columnLeft(index) { return lefts[index] || 0 }
 +    // A delegate can still evaluate its geometry while a dialog unloads the table.
 +    function columnWidth(index) { return widths?.[index] ?? 0 }
 +    function columnLeft(index) { return lefts?.[index] ?? 0 }
-@@ -242,2 +257,4 @@
+@@ -242,2 +266,4 @@
 -    Rectangle { anchors.fill: parent; color: root.ground; visible: root.variant === "view" || root.framed
 -        radius: root.framed ? Theme.radius.CONTROL : 0 }
 +    surfaceKind: "view"
 +    fill: variant === "view" || framed ? ground : "transparent"
 +    borderWidth: framed ? Theme.line.HAIR : 0
 +    rounded: framed
-@@ -253 +270,2 @@
+@@ -253 +279,2 @@
 -        leftPadding: Theme.space.M
 +        // a column's `icon` stands before its text (RowExtras): the text after it
 +        leftPadding: Theme.space.M + (column === root.signColumn && !headed ? Theme.icon.CONTROL + (text ? Theme.space.S : 0) : 0)
-@@ -258,0 +277,35 @@
+@@ -254,0 +282 @@
++        font.features: spec.numeric ? ({"tnum": 1}) : ({})
+@@ -258,0 +287,35 @@
 +    }
 +
 +    readonly property int signColumn: columns.findIndex(col => !!col.icon)
@@ -5344,44 +5923,53 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            x: root.columnLeft(Math.min(1, root.columns.length - 1)) + Theme.space.M
 +            y: extra.row ? extra.row.lineHeight - Theme.space.XS : 0
 +            width: Math.max(0, Math.min(root.available, Theme.size.READING * 1.5) - x - Theme.space.M) }
-+        // the row's commands at its right end, inside the bar's lane, on the row's own ground
-+        Rectangle { visible: tools.item !== null; color: extra.row ? extra.row.color : "transparent"
-+            x: tools.x - Theme.space.S; y: tools.y; width: tools.width + Theme.space.S; height: tools.height }
++        // Reserve the actual visible commands, including after scrolling horizontally.
++        // A transparent cover would leave text visible and clickable behind them.
++        readonly property real textEnd: tools.item && tools.width > 0 ? Math.max(0, tools.x - Theme.space.XS) : width
 +        Loader { id: tools
 +            readonly property var rowData: extra.rowData
 +            readonly property int rowIndex: extra.source
 +            active: root.rowTools !== null && !!extra.rowData && !!extra.row && (extra.row.hovered || root.isSelected(extra.source))
 +            sourceComponent: root.rowTools
 +            x: Math.min(extra.width, root.available + rows.contentX) - width - Theme.space.XS
-+            y: extra.row ? Math.round((extra.row.lineHeight - height) / 2) : 0
++            y: extra.row ? (extra.row.lineHeight - height) / 2 : 0
 +        }
-@@ -291 +344 @@
+@@ -291,7 +354,3 @@
 -            C.ContextMenu.menu: valueMenu
+-            C.ContextMenu.onRequested: position => {
+-                root.forceActiveFocus(Qt.PopupFocusReason)
+-                let column = 0
+-                while (column + 1 < root.columns.length && root.columnLeft(column + 1) <= position.x) ++column
+-                root.freezeCell(row.source, column)
+-            }
 +            C.ContextMenu.menu: root.rowMenu || valueMenu
-@@ -293,0 +347 @@
-+                if (root.rowMenu) { root.select(row.source); root.rowMenuRequested(row.source); return }
-@@ -299,0 +354,2 @@
++            C.ContextMenu.onRequested: position => root.menuRequested(row.source, position)
++            ContextTap { menu: root.rowMenu || valueMenu; onRequested: position => root.menuRequested(row.source, position) }
+@@ -299,0 +359,2 @@
 +            readonly property real lineHeight: Math.max(root.rowHeight, cells.tallest + Theme.space.S)
 +            readonly property string detail: typeof root.detailOf === "function" && rowData ? root.detailOf(rowData) || "" : ""
-@@ -302,2 +358,3 @@
+@@ -302,2 +363,3 @@
 -            height: Math.max(root.rowHeight, cells.tallest + Theme.space.S)
 -            color: root.isSelected(source) ? Theme.colors.select_bg : hover.hovered ? Theme.colors.hover : "transparent"
 +            readonly property bool hovered: hover.hovered
 +            height: lineHeight + (detail && extras ? extras.detailHeight + Theme.space.M : 0)
 +            color: ControlMetrics.rowFill(root.isSelected(source), hover.hovered, true)
-@@ -307 +364 @@
+@@ -307 +369 @@
 -            Item { id: cells; anchors.fill: parent
 +            Item { id: cells; width: parent.width; height: row.lineHeight
-@@ -318 +375 @@
+@@ -316,0 +379,2 @@
++                        width: Math.min(root.columnWidth(column), Math.max(0, (row.extras ? row.extras.textEnd : row.width) - x))
++                        clip: width < root.columnWidth(column)
+@@ -318 +382 @@
 -                        height: parent.height; verticalAlignment: Text.AlignVCenter
 +                        height: parent ? parent.height : 0; verticalAlignment: Text.AlignVCenter     // no parent yet while it is made
-@@ -334 +391,4 @@
+@@ -334 +398,4 @@
 -                onTapped: if (!root.selectOnPress) root.select(row.source, tap.point.modifiers)
 +                onTapped: {
 +                    if (!root.selectOnPress) root.select(row.source, tap.point.modifiers)
 +                    root.rowTapped(row.source, tap.point.modifiers)
 +                }
-@@ -337 +397,6 @@
+@@ -337 +404,6 @@
 -        }
 +            // the sign, the detail and the commands of a row, made only in a table that has them: a table of 366 columns
 +            // of figures has not one item more (test_tables: the items made stay under their ceiling)
@@ -5389,7 +5977,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            Component.onCompleted: if (root.rowExtras) extras = rowExtrasMaker.createObject(row, {row: row})
 +        }
 +        TapHandler { onTapped: point => { if (rows.indexAt(point.position.x + rows.contentX, point.position.y + rows.contentY) < 0) root.backgroundTapped() } }
-@@ -339,3 +404,9 @@
+@@ -339,3 +411,9 @@
 -        T.ScrollBar.horizontal: ScrollBar { fades: false }
 -    }
 -    EdgeFades { flickable: rows; barRoom: tableBar.room }
@@ -5401,11 +5989,11 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            height: wideBar.visible ? wideBar.height : 0; y: rows.height - height; visible: wideBar.visible
 +            color: Theme.colors.field }
 +    }
-+    EdgeFades { flickable: rows; spansSurface: false; barRoom: tableBar.room; ground: root.fill }
-@@ -351 +422 @@
++    EdgeFades { flickable: rows; spansSurface: false; barRoom: root.framed ? tableBar.room : 0; ground: root.fill }
+@@ -351 +429 @@
 -                height: parent.height; verticalAlignment: Text.AlignVCenter
 +                height: parent ? parent.height : 0; verticalAlignment: Text.AlignVCenter     // no parent yet while it is made
-@@ -356,15 +427 @@
+@@ -356,15 +434 @@
 -        actionText: root.emptyActionText; onTriggered: root.emptyTriggered() }
 -    // framed: the four square corners outside the round ones, in the ground outside, then the outline over everything
 -    Shape { id: corners; objectName: "tableCorners"; anchors.fill: parent; z: 20; visible: root.framed
@@ -5470,15 +6058,23 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/Tree.qml -->
 ### Controls/Tree.qml
 
+L’occhio facoltativo distingue visibile, misto e nascosto. Il modello applicativo decide gli effetti di Ctrl e degli intervalli. 18/12/2026: `turnMotion` fa girare la freccia e poi uscire il ramo dalla sua punta anche con le righe immediate (`rowMotion: false`); in chiusura, senza righe da ritirare, la freccia torna subito.
+
+Gli assi dei rami restano separati dalla freccia successiva anche negli alberi compatti. Lo scorrimento riusa righe e rametti per posizione.
+
+18/12/2026. Ogni riga è il modello di controllo (T.MenuItem) con il passaggio del puntatore e il carattere del MenuItem del kit, che per ogni riga costruiva una voce di menu poi sostituita: era la parte maggiore della prima apertura di un ramo. Una riga uguale a prima conserva il suo oggetto (keptRows), così aprire un ramo non riassocia le righe già mostrate. branchBase come nella tabella.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Tree.qml
 +++ Controls/Tree.qml
 @@ -2 +1,0 @@
 -import QtQuick.Shapes
-@@ -6 +5 @@
+@@ -4,0 +4 @@
++import Casa.Tables 1.0
+@@ -6 +6 @@
 -Item {
 +Surface {
-@@ -10 +9,23 @@
+@@ -10 +10,26 @@
 -    property real rowHeight: Math.ceil(Theme.measureText("Ag", "body").height) + 4
 +    // Daniel 20/11/2026 (variant E of the sketches, F at hand): denser than Meridiana's tree.
 +    // `rowShape`: "inset" is the rows' shape of the kit's lists (ControlMetrics.rowInset, rowRadius, rowFill: a menu
@@ -5491,6 +6087,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property bool treeLines: true
 +    // how far each level goes in (Meridiana: 20)
 +    property real indentStep: ControlMetrics.chevronBox
++    // A compact host may ask for less than the radius plus the half-chevron.
++    // Leave the incoming arc and the next disclosure indicator separate.
++    readonly property real levelStep: treeLines ? Math.max(indentStep, ControlMetrics.chevronBox) : indentStep
 +    // the air above and below the text of a row: the density chosen in the appearance settings (design.Rows)
 +    property real rowAir: Theme.rowAir
 +    // a single root (a total over everything) shown as a first row at the level of its children, without an arrow,
@@ -5503,19 +6102,27 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property var amountsById: null
 +    readonly property bool inset: rowShape === "inset"
 +    property real rowHeight: Math.ceil(Theme.measureText("Ag", "body", condensed).height) + rowAir
-@@ -13 +34,3 @@
+@@ -13 +38,3 @@
 -    property int currentIndex: -1
 +    property var selectedId: undefined
 +    property var cursorId: undefined
 +    readonly property int currentIndex: flattened.findIndex(row => row.node.id === cursorId)
-@@ -15 +38,3 @@
+@@ -15 +42,3 @@
 -    readonly property var flattened: flatten(model, 0)
 +    readonly property bool leadRow: rootAsRow && model.length === 1 && !!model[0].children && model[0].children.length > 0
 +    readonly property var flattened: leadRow ? [{node: model[0], depth: 0, lead: true}].concat(flatten(model[0].children, 0))
 +                                             : flatten(model, 0)
-@@ -19,0 +45,13 @@
+@@ -19,0 +49,63 @@
 +    // The host owns the node names and decides which table rows a node accepts.
++    // Optional eye. A host returns {state: 0 hidden, 1 mixed, 2 shown, tip} or null.
++    property var visibilityFor: null
++    signal visibilityRequested(var node, bool exclusive)
++    signal rangePicked(var ids)
 +    property var canRename: null
++    // Same return value as DataTable.commitEdit: empty on success, otherwise a visible reason.
++    property var commitRename: null
++    signal renameFinished(var node, bool saved)
++    property bool savingName: false
 +    property var canDrop: null
 +    property var editingId: undefined
 +    signal renameRequested(var node, string text)
@@ -5523,14 +6130,71 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    function beginRename(id) {
 +        const row = flattened.find(entry => entry.node.id === id)
 +        if (!row || !canRename || !canRename(row.node)) return false
++        if (editingId !== undefined) return false
++        finishMotion()
 +        cursorId = id
++        view.positionViewAtIndex(currentIndex, ListView.Contain)
++        view.forceLayout()
 +        editingId = id
 +        return true
 +    }
-@@ -30 +68 @@
++    function finishRename(editor, save, onward, restoreFocus) {
++        if (savingName || editingId === undefined) return
++        const node = editor.node, value = editor.text.trim()
++        const next = onward && flattened.slice(currentIndex + 1).find(row => canRename(row.node))
++        const changed = save && (node.draft ? !!value : value !== node.text && (!!value || !!commitRename))
++        savingName = true
++        try {
++            if (changed && commitRename) {
++                const reason = String(commitRename(node, value) || "")
++                if (reason) {
++                    editor.reason = reason
++                    editor.restoreFocus.ask()
++                    return
++                }
++            }
++            editingId = undefined
++            if (restoreFocus) forceActiveFocus()
++            if (changed) renameRequested(node, value)
++            renameFinished(node, !!changed)
++        } finally {
++            savingName = false
++        }
++        if (onward) {
++            advanceRename.targetId = next?.node.id
++            advanceRename.ask()
++        }
++    }
++    // The host may have rebuilt the branch. Never address a new row by its old index.
++    property Later advanceRename: Later {
++        property var targetId
++        onTriggered: {
++            const id = targetId
++            targetId = undefined
++            if (!root.activeFocus || root.editingId !== undefined) return
++            if (id === undefined || !root.beginRename(id))
++                root.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
++        }
++    }
+@@ -30 +122,16 @@
 -    function flatten(nodes, depth) {
++    // A row that is the same as before keeps its object: opening a branch then leaves the bindings of the rows already
++    // shown alone, instead of asking every visible row again (Daniel 18/12/2026, fluidity). One object, mutated and
++    // emptied in place, never assigned again: a new value would ask for the rows again in the middle of a change of
++    // model, with leadRow not yet told (the TypeError of line 43 on a SAL).
++    readonly property var keptRows: ({})
++    function keptRow(node, depth, last, axes) {
++        // a tree made with its model asks for its rows before keptRows has its first value
++        const old = keptRows ? keptRows[node.id] : undefined
++        if (old && old.node === node && old.depth === depth && old.last === last && old.axes.length === axes.length
++                && old.axes.every((axis, i) => axis === axes[i]))
++            return old
++        const row = {node: node, depth: depth, last: last, axes: axes}
++        if (keptRows) keptRows[node.id] = row
++        return row
++    }
 +    function flatten(nodes, depth, stems = []) {
-@@ -32,3 +70,10 @@
+@@ -32,3 +139,10 @@
 -        for (let node of nodes) {
 -            rows.push({node: node, depth: depth})
 -            if (node.children && expandedIds.indexOf(node.id) >= 0) rows = rows.concat(flatten(node.children, depth+1))
@@ -5541,27 +6205,43 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            const axes = treeLines ? stems.slice() : []
 +            if (treeLines && depth) axes.push(depth - 1)
 +            if (treeLines && open) axes.push(depth)
-+            rows.push({node: node, depth: depth, last: last, axes: axes})
++            rows.push(keptRow(node, depth, last, axes))
 +            if (open) rows = rows.concat(flatten(node.children, depth + 1,
 +                    treeLines && depth && !last ? stems.concat(depth - 1) : stems))
-@@ -41 +86,3 @@
+@@ -41 +155,3 @@
 -        if (!node.children || !node.children.length) return
 +        if (flattened[index].lead || !node.children || !node.children.length) return
 +        finishMotion()
 +        const before = flattened
-@@ -46 +93,60 @@
+@@ -44,0 +161,4 @@
++        // Keep the outgoing slots until we know whether the fold animates.
++        // Otherwise removing and immediately reinserting them drops their
++        // delegates between the model change and the first closing frame.
++        if (at >= 0 && rowMotionOn) departing = before
+@@ -46 +166,75 @@
 -        if (currentIndex >= count) currentIndex = count - 1
 +        if (currentIndex < 0) cursorId = node.id
 +        unfoldBranch(index, before)
++        if (liftFrom < 0 && departing.length) departing = []
++        if (turnMotionOn && count !== before.length)
++            branchClock.start(index, String(node.id), at < 0, Math.min(Math.abs(count - before.length), Math.ceil(view.height / rowHeight)),
++                              !rowMotionOn)
 +    }
 +    // Daniel 10/12/2026, proposal 4 of 09/12/2026: the children of a branch opened grow from nought under it, the rows
 +    // below coming down with them; closing, the rows below come up over the gap. Theme.motion.FAST with EASE. The
 +    // rows are the new ones at once; a press or a key end the motion (finishMotion). Immediate with less motion and
 +    // for more rows than the view shows. `rowMotion: false` leaves it out.
++    TreeBranch.Motion { id: branchClock }
++    // where the rows' content stands in the scene, asked once for all the contours of the tree (TreeBranch.scrollBase)
++    readonly property point branchBase: ControlMetrics.scrollBase(view.contentItem)
 +    property bool rowMotion: true
 +    readonly property bool rowMotionOn: rowMotion && !Theme.reducedMotion
 +    onRowMotionOnChanged: if (!rowMotionOn) finishMotion()
-+    onModelChanged: finishMotion()
++    // The arrow and the branch move as in DataTable (`turnMotion`), also with the rows immediate.
++    property bool turnMotion: true
++    readonly property bool turnMotionOn: turnMotion && !Theme.reducedMotion
++    onTurnMotionOnChanged: if (!turnMotionOn) branchClock.finish()
++    onModelChanged: { for (const id in keptRows) delete keptRows[id]; branchClock.finish(); finishMotion() }
 +    onExpandedIdsChanged: finishMotion()
 +    property real unfold: 1
 +    property int arriveFirst: -1
@@ -5570,16 +6250,20 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // Keep only the presentation of the outgoing rows until their clips close.
 +    // Selection and keyboard navigation already use the new flattened model.
 +    property var departing: []
-+    readonly property var painted: liftFrom >= 0 ? departing : flattened
++    readonly property var painted: departing.length ? departing : flattened
 +    readonly property int firstMoving: liftFrom >= 0 ? liftFrom : arriveFirst
 +    readonly property int movingCount: liftFrom >= 0 ? departing.length - count : arriveLast - arriveFirst + 1
 +    readonly property real extent: liftFrom >= 0 ? 1 - unfold : unfold
 +    function unfoldBranch(index, before) {
 +        const change = count - before.length
 +        const shown = Math.max(1, Math.ceil(view.height / rowHeight))
-+        if (!rowMotionOn || !root.visible || !change || Math.abs(change) > shown) return
++        if (!rowMotionOn || !root.visible || !change || change > shown) return
 +        if (change > 0) { arriveFirst = index + 1; arriveLast = index + change }
-+        else { departing = before; liftFrom = index + 1 }
++        else {
++            // Keep the hinge, at most one screen of children, and the new siblings.
++            departing = -change <= shown ? before : before.slice(0, index + 1 + shown).concat(flattened.slice(index + 1))
++            liftFrom = index + 1
++        }
 +        unfolding.restart()
 +    }
 +    function finishMotion() {
@@ -5611,9 +6295,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    function pointAtRow(index) {
 +        finishMotion()
 +        if (index >= 0 && index < count) cursorId = flattened[index].node.id
-@@ -48,0 +155 @@
+@@ -48,0 +243 @@
 +        finishMotion()
-@@ -50,3 +157,5 @@
+@@ -50,3 +245,5 @@
 -            currentIndex = index
 -            if (multiSelect) pick(flattened[index].node.id, false, false)
 -            activated(flattened[index].node)
@@ -5622,15 +6306,15 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            if (multiSelect) pick(node.id, false, false)
 +            else selectedId = node.id
 +            activated(node)
-@@ -68 +177 @@
+@@ -68 +265 @@
 -            for (let i=currentIndex-1; i>=0; i--) if (flattened[i].depth < depth) { select(i); break }
 +            for (let i=currentIndex-1; i>=0; i--) if (flattened[i].depth < depth) { pointAtRow(i); break }
-@@ -72 +181,3 @@
+@@ -72 +269,3 @@
 -        if (event.key === Qt.Key_Home) { select(0); event.accepted = true }
 +        finishMotion()
 +        if (event.key === Qt.Key_F2) event.accepted = beginRename(cursorId)
 +        else if (event.key === Qt.Key_Home) { select(0); event.accepted = true }
-@@ -75,4 +186,8 @@
+@@ -75,4 +274,32 @@
 -    Keys.onReturnPressed: if (currentIndex >= 0) activated(flattened[currentIndex].node)
 -    Rectangle { anchors.fill: parent; visible: root.framed; color: Theme.colors.card; radius: Theme.radius.CONTROL; border.width: 1; border.color: Theme.colors.card_line }
 -    ListView { id: view; anchors.fill: parent; anchors.margins: root.framed ? 1 : 0
@@ -5641,13 +6325,43 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    borderWidth: framed ? Theme.line.HAIR : 0
 +    rounded: framed
 +    ListView { id: view; objectName: "surfaceScroll"; anchors.fill: parent; anchors.margins: root.frameThickness
-+        onMovementStarted: root.finishMotion()
-+        anchors.rightMargin: root.innerLane ? root.frameThickness + Theme.size.SCROLLBAR : 0; clip: true; model: root.painted.length; currentIndex: root.currentIndex
-@@ -80,3 +195,24 @@
++        onMovementStarted: { branchClock.finish(); root.finishMotion() }
++        anchors.rightMargin: root.innerLane ? root.frameThickness + Theme.size.SCROLLBAR : 0
++        clip: true; currentIndex: root.currentIndex
++        reuseItems: true
++        // An explicitly immediate fixed-height tree needs only the visible rows.
++        Binding on cacheBuffer { when: !root.rowMotion && !root.wrapLabels; value: 0 }
++        // Keep one model for the view's lifetime. Switching model types while
++        // Qt reuses delegates can invalidate a row during a theme change.
++        // During a fold painted includes the outgoing children until they close.
++        model: slotsModel
++        ListModel {
++            id: slotsModel
++            property var previous: []
++            property var entries: root.painted
++            onEntriesChanged: {
++                const delta = entries.length - count
++                if (delta) {
++                    let at = 0
++                    while (at < Math.min(previous.length, entries.length)
++                           && previous[at].node.id === entries[at].node.id) ++at
++                    if (delta > 0) insert(at, Array(delta).fill({slot: true}))
++                    else remove(at, -delta)
++                }
++                previous = entries
++            }
++        }
+@@ -80,3 +307,31 @@
 -        delegate: MenuItem { required property var modelData; required property int index
 -            width: ListView.view.width; height: root.rowHeight; leftPadding: modelData.depth * 20; rightPadding: Theme.space.XXS; topPadding: 0; bottomPadding: 0
 -            highlighted: root.multiSelect ? root.selectedIds.indexOf(modelData.node.id) >= 0 : root.currentIndex === index
-+        delegate: MenuItem { id: treeRow; required property int index
++        // The row is the control template itself: it draws its own ground and line (below), and the kit's MenuItem
++        // built its menu entry (mark, text, keys) for every row only to throw it away, the most part of the time of a
++        // branch opened for the first time (Daniel 18/12/2026, fluidity). Hover and the body font as MenuItem's.
++        delegate: T.MenuItem { id: treeRow; required property int index
++            hoverEnabled: true
++            font.family: Theme.fontFamily
++            font.pixelSize: Theme.text.body.size
 +            // Keep the visual slots on reorder. A retiring slot can briefly outlive its row.
 +            readonly property var modelData: root.painted[index] ?? ({node: {text: ""}, depth: 0})
 +            readonly property bool opens: !modelData.lead && !!modelData.node.children && modelData.node.children.length > 0
@@ -5664,24 +6378,25 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            implicitHeight: restHeight
 +            height: moving ? ControlMetrics.movingEdge(restHeight, root.extent) : restHeight
 +            clip: moving
-+            leftPadding: modelData.depth * root.indentStep + (root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) : 0)
-+            rightPadding: root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) + ControlMetrics.rowPad : Theme.space.XXS
++            leftPadding: modelData.depth * root.levelStep + (root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) : 0)
++            rightPadding: (root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) + ControlMetrics.rowPad : Theme.space.XXS)
++                          + (root.visibilityFor ? Theme.size.CHIP + Theme.space.XS : 0)
 +            // a row that grows keeps its content where it rests, uncovered from the top (the foot's padding below
 +            // nought, so the content keeps the whole row's height inside the clip)
 +            topPadding: 0; bottomPadding: moving ? height - restHeight : 0
 +            highlighted: root.multiSelect ? root.selectedIds.indexOf(modelData.node.id) >= 0
 +                                         : root.selectedId === modelData.node.id
-@@ -84,0 +221,2 @@
+@@ -84,0 +340,2 @@
 +            Accessible.selected: highlighted
 +            Accessible.focused: root.activeFocus && root.currentIndex === index
-@@ -86 +224,5 @@
+@@ -86 +343,5 @@
 -                color: parent.highlighted ? Theme.colors.select_bg : "transparent"
 +                x: root.inset ? ControlMetrics.rowGround(root.frameThickness > 0) : 0; width: parent.width - 2 * x
 +                radius: root.inset ? ControlMetrics.rowRadius : 0
 +                color: ControlMetrics.rowFill(parent.highlighted || targetArea.containsDrag, root.inset && parent.hovered, root.enabled)
 +                border.width: Theme.focusRing(root) && root.currentIndex === index && !parent.highlighted ? Theme.line.FOCUS : 0
 +                border.color: Theme.colors.focus
-@@ -93,9 +235,86 @@
+@@ -93,9 +354,160 @@
 -            contentItem: Row { spacing: Theme.space.XXS
 -                Item { width: 20; height: parent.height
 -                    opacity: !!modelData.node.children && modelData.node.children.length > 0 ? 1 : 0; anchors.verticalCenter: parent.verticalCenter
@@ -5692,19 +6407,26 @@ Run the checks with `python -I tools/check_telaio.py`.
 -            }
 -            onPressed: root.currentIndex = index
 +            Repeater {
-+                model: treeRow.modelData.axes || []
++                // Keep the graphical slots when a recycled row has a fresh array of axes.
++                model: treeRow.modelData.axes?.length ?? 0
 +                delegate: TreeBranch {
-+                    required property int modelData
++                    required property int index
++                    readonly property int axisDepth: treeRow.modelData.axes?.[index] ?? -1
++                    scrollContent: view.contentItem
++                    scrollBase: root.branchBase
 +                    readonly property bool tracing: (treeRow.moving || treeRow.hinge)
-+                        && modelData >= (root.painted[root.firstMoving - 1]?.depth ?? 0)
-+                    progress: tracing ? root.extent : 1
-+                    step: tracing ? treeRow.branchStep : 0
-+                    steps: tracing ? root.movingCount + 1 : 1
-+                    twig: modelData === treeRow.modelData.depth - 1
++                        && axisDepth >= (root.painted[root.firstMoving - 1]?.depth ?? 0)
++                    readonly property int distance: treeRow.index - branchClock.row
++                    readonly property bool drawing: branchClock.row >= 0 && distance >= 0 && (branchClock.opening || root.liftFrom >= 0) && distance <= branchClock.count
++                        && axisDepth >= (root.painted[branchClock.row]?.depth ?? 0)
++                    progress: drawing ? branchClock.length : tracing ? root.extent : 1
++                    step: drawing ? distance : tracing ? treeRow.branchStep : 0
++                    steps: drawing ? branchClock.count + 1 : tracing ? root.movingCount + 1 : 1
++                    twig: axisDepth === treeRow.modelData.depth - 1
 +                    last: treeRow.modelData.last
-+                    x: treeRow.contentItem.x + (modelData - treeRow.modelData.depth) * root.indentStep
++                    x: treeRow.contentItem.x + (axisDepth - treeRow.modelData.depth) * root.levelStep
 +                       + arrowBox.width / 2 - ControlMetrics.branchLine / 2
-+                    y: modelData === treeRow.modelData.depth
++                    y: axisDepth === treeRow.modelData.depth
 +                       ? arrowBox.y + treeRow.contentItem.y + ControlMetrics.branchTop(arrowBox) : 0
 +                    height: Math.max(0, treeRow.restHeight - y)
 +                    ink: ControlMetrics.treeInk
@@ -5713,7 +6435,11 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            contentItem: Row { id: line; spacing: Theme.space.XXS
 +                Item { id: arrowBox; width: ControlMetrics.chevronBox; height: Math.min(parent.height, root.rowHeight)
 +                    opacity: line.parent.opens ? 1 : 0; anchors.top: parent.top
-+                    Chevron { anchors.fill: parent; open: treeRow.hinge || root.expandedIds.indexOf(modelData.node.id) >= 0 }     // R592
++                    Chevron {
++                        anchors.fill: parent; color: ControlMetrics.treeInk
++                        open: treeRow.hinge || root.expandedIds.indexOf(modelData.node.id) >= 0
++                        progress: branchClock.row === treeRow.index ? branchClock.angle : open ? 1 : 0
++                    }
 +                    MouseArea {
 +                        anchors.fill: parent; enabled: line.parent.opens
 +                        onClicked: {
@@ -5732,7 +6458,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    wrapMode: root.wrapLabels ? Text.Wrap : Text.NoWrap
 +                    elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight }
 +                Loader {
-+                    active: titleLabel.truncated && treeRow.hovered
++                    active: titleLabel.truncated && treeRow.hovered && root.editingId === undefined
 +                    sourceComponent: Item {
 +                        ToolTip { parent: treeRow; text: treeRow.text; visible: treeRow.hovered && !treeRow.pressed }
 +                    }
@@ -5741,6 +6467,37 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    text: visible ? line.parent.amount : ""; enabled: root.enabled; anchors.verticalCenter: parent.verticalCenter
 +                    condensed: root.condensed; font.features: {"tnum": 1}
 +                    width: visible ? implicitWidth : 0; horizontalAlignment: Text.AlignRight }
++            }
++            Loader {
++                id: eyeSlot
++                z: 3
++                active: !!root.visibilityFor
++                readonly property var info: active ? root.visibilityFor(treeRow.modelData.node) : null
++                visible: !!info
++                width: Theme.size.CHIP; height: Math.min(width, treeRow.restHeight)
++                x: treeRow.width - width - Theme.space.XXS
++                y: (treeRow.restHeight - height) / 2
++                sourceComponent: Button {
++                    objectName: "treeVisibility"
++                    flat: true; compact: true
++                    iconName: "eye"
++                    tip: eyeSlot.info?.tip || ""
++                    Accessible.name: treeRow.text + " " + tip
++                    readonly property int shown: eyeSlot.info?.state ?? 2
++                    onClicked: root.visibilityRequested(treeRow.modelData.node, false)
++                    Rectangle {
++                        anchors.centerIn: parent
++                        width: Theme.icon.CONTROL; height: Theme.line.FOCUS
++                        rotation: parent.shown === 0 ? -45 : 0
++                        visible: parent.shown !== 2
++                        color: Theme.colors.text
++                    }
++                    MouseArea {
++                        anchors.fill: parent
++                        cursorShape: Qt.PointingHandCursor
++                        onClicked: mouse => root.visibilityRequested(treeRow.modelData.node, !!(mouse.modifiers & Qt.ControlModifier))
++                    }
++                }
 +            }
 +            DropArea {
 +                id: targetArea
@@ -5755,37 +6512,71 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            }
 +            Loader {
 +                active: root.editingId !== undefined && root.editingId === modelData.node.id
-+                x: line.x + titleLabel.x; y: 0; width: titleLabel.width; height: parent.height
++                // Only the label is covered. Its left edge and baseline stay on the original text.
++                x: line.x + titleLabel.x - Theme.space.XXS
++                width: titleLabel.width + Theme.space.XXS
++                height: treeRow.height
 +                z: 2
-+                sourceComponent: TextField {
-+                    objectName: "treeNameEditor"
++                sourceComponent: CellText {
++                    id: nameEditor
++                    property var node
++                    viewport: parent
++                    frameLayer: parent
++                    x: 0; y: 0; width: parent.width; height: parent.height
++                    editing: true
++                    font: titleLabel.font
++                    lead: Theme.space.XXS
++                    textTop: Math.max(0, line.y + titleLabel.y)
++                    field.objectName: "treeNameEditor"
++                    field.renderType: titleLabel.renderType
++                    field.wrapMode: TextEdit.NoWrap
++                    contentWidth: Math.max(width, field.contentWidth + lead + field.rightPadding)
++                    function followCursor() {
++                        const cursor = field.cursorRectangle
++                        contentX = Math.max(0, Math.min(cursor.x - lead,
++                            Math.max(contentX, cursor.x + field.rightPadding - width)))
++                    }
++                    Connections { target: nameEditor.field; function onCursorRectangleChanged() { nameEditor.followCursor() } }
++                    property Later restoreFocus: Later {
++                        onTriggered: {
++                            if (nameEditor.visible && root.editingId === nameEditor.node.id)
++                                nameEditor.field.forceActiveFocus()
++                        }
++                    }
 +                    Component.onCompleted: {
-+                        text = modelData.node.text
-+                        forceActiveFocus()
-+                        selectAll()
++                        node = treeRow.modelData.node
++                        text = node.draft ? "" : node.text
++                        open(0)
++                        field.selectAll()
++                        contentX = 0
 +                    }
-+                    function finish(save) {
-+                        if (root.editingId !== modelData.node.id) return
-+                        const node = modelData.node, value = text.trim()
-+                        root.editingId = undefined
-+                        root.forceActiveFocus()
-+                        if (save && value && value !== node.text) root.renameRequested(node, value)
++                    onCommitted: onward => root.finishRename(this, true, onward, true)
++                    onDismissed: root.finishRename(this, false, false, true)
++                    onFocusLeft: {
++                        if (reason) restoreFocus.ask()
++                        else root.finishRename(this, true, false, false)
 +                    }
-+                    onAccepted: finish(true)
-+                    Keys.onEscapePressed: finish(false)
-+                    onActiveFocusChanged: if (!activeFocus && root.editingId === modelData.node.id) root.editingId = undefined
++                    CellTextGuard {
++                        window: root.Window.window
++                        editorItem: nameEditor
++                        enabled: nameEditor.visible
++                        onOutside: root.finishRename(nameEditor, true, false, false)
++                        onDeactivated: root.finishRename(nameEditor, true, false, false)
++                    }
 +                }
 +            }
 +            onPressed: root.pointAtRow(index)
-@@ -104 +323 @@
+@@ -104 +516 @@
 -            onDoubleClicked: root.toggle(index)
 +            onDoubleClicked: root.toggleSoon(index)
-@@ -105,0 +325 @@
+@@ -105,0 +518 @@
 +                cursorShape: opener.hovered ? Qt.PointingHandCursor : Qt.ArrowCursor
-@@ -109 +329 @@
+@@ -109 +522 @@
 -                        root.forceActiveFocus(Qt.MouseFocusReason); root.currentIndex = index
 +                        root.forceActiveFocus(Qt.MouseFocusReason); root.pointAtRow(index)
-@@ -114,4 +334,6 @@
+@@ -110,0 +524 @@
++                        root.rangePicked(root.selectedIds)
+@@ -114,4 +528,6 @@
 -        T.ScrollBar.vertical: ScrollBar { fades: false; parent: root; flickable: view; x: root.width-width-(root.framed ? 1 : 0)
 -            y: root.framed ? 1 : 0; height: root.height-2*y }
 -    }
@@ -6108,6 +6899,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                        ["back", "settingsBack"].concat(root.settingsKeys)]
 @@ -130,0 +129 @@
 +                            id: navEntry
+@@ -138 +137 @@
+-                            enabled: !separator && !spacer
++                            enabled: !separator && !spacer && (modelData !== "new" || root.backend.canNew !== false)
 @@ -150,6 +149,6 @@
 -                            contentItem: Item {
 -                                visible: !parent.separator && !parent.spacer
@@ -6268,10 +7062,11 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        }
 +    }
 +    Component {
-@@ -90 +125 @@
+@@ -90 +125,2 @@
 -            textActions.numericPolicy: root.spec.kind === "number" ? ({unit: root.spec.unit || "", kind: root.spec.unit === "m" ? "length" : root.spec.unit === "\u00b0" ? "angle" : "", minimum: root.spec.minimum, maximum: root.spec.maximum, decimals: root.spec.decimals, locale: Qt.locale()}) : null
++            suggestions: root.interactive ? root.spec.suggestions || null : null
 +            textActions.numericPolicy: root.spec.kind === "number" ? ({unit: root.spec.unit || "", kind: "", minimum: root.spec.minimum, maximum: root.spec.maximum, decimals: root.spec.decimals, locale: Qt.locale()}) : null
-@@ -120 +155,7 @@
+@@ -120 +156,7 @@
 -            rightPadding: root.spec.kind === "number" ? 22 : Theme.space.M
 +            // a number at the right with its unit after it, before the steps, as M.NumberField (docs/27); a text at the left
 +            readonly property bool number: root.spec.kind === "number"
@@ -6280,7 +7075,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            M.Label { id: unitLabel; objectName: "propertyUnit"; visible: input.number && text !== ""
 +                text: input.number ? root.spec.unit || "" : ""; enabled: input.enabled
 +                x: input.width - input.rightPadding + 3; anchors.baseline: parent.baseline }
-@@ -130 +171,12 @@
+@@ -130 +172,12 @@
 -            onTextEdited: { dirty = true; rejected = false }
 +            onTextEdited: {
 +                if (root.spec.beginOnInput && text.length) {
@@ -6294,7 +7089,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                dirty = true
 +                rejected = false
 +            }
-@@ -165,16 +216,0 @@
+@@ -165,16 +217,0 @@
 -        }
 -    }
 -    Component {
@@ -6687,20 +7482,41 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Shell/DockPanel.qml -->
 ### Shell/DockPanel.qml
 
+18/12/2026. Le linguette di un gruppo su una riga, alte un comando, larghe quanto la barra.
+
+18/12/2026. La scheda si porta dal titolo quando e sola, dalla sua linguetta quando e in gruppo; le quattro frecce solo li. Il resto della testa apre il menu del titolo col tasto destro.
+
+Nelle schede agganciate i titoli lunghi vanno a capo e la testata segue l’altezza delle linguette.
+
+16/12/2026. La presa di Casa mantiene il puntatore durante il trascinamento anche fuori dal controllo.
+
+Presa unica sul titolo intero e sulle linguette, compresi i margini. Il corpo riceve l’identificativo della scheda. Durante l’anteprima le carte con margini usano il ritaglio semplice per evitare di riallocare la superficie a ogni fotogramma.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Shell/DockPanel.qml
 +++ Shell/DockPanel.qml
-@@ -7,0 +8,9 @@
+@@ -7,0 +8,14 @@
 +    // The loaded body can supply components, never bindings to the card's item lists.
 +    property url panelSource
-+    Loader { id: pageBody; anchors.fill: parent; source: panel.panelSource }
++    Loader {
++        id: pageBody
++        readonly property string dockId: panel.panelId
++        anchors.fill: parent
++        source: panel.panelSource
++    }
 +    headRows: Loader {
 +        width: parent.width
 +        sourceComponent: pageBody.item?.panelHead ?? null
 +    }
 +    footRows: Loader { sourceComponent: pageBody.item?.panelFoot ?? null }
 +    job: pageBody.item?.panelJob ?? null
-@@ -18 +27,7 @@
+@@ -15 +29,4 @@
+-    property bool selected: !workspace || stacked || workspace.activePanel(zone) === panelId
++    // carried, a card is drawn (its picture goes with the pointer) even when it was a tab behind the one shown
++    property bool selected: !workspace || stacked || moving || workspace.activePanel(zone) === panelId
++    // one of the tabs of a group: a card carried is out of its group (Workbench.tabMembers) and shows its title
++    readonly property bool grouped: !stacked && !floating && members.length > 1 && members.some(p => p.panelId === panelId)
+@@ -18 +35,7 @@
 -    readonly property rect placed: moving ? frozen : floating || !workspace ? Qt.rect(floatX,floatY,floatWidth,floatHeight) : workspace.place(panel)
 +    // A card of another page keeps its last size instead of reflowing its entire body
 +    // for the intermediate and final layouts of the visible page.
@@ -6709,7 +7525,11 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property rect placed: moving ? frozen : !followsLayout ? lastPlacement
 +        : floating || !workspace ? Qt.rect(floatX,floatY,floatWidth,floatHeight) : workspace.place(panel)
 +    onPlacedChanged: if (followsLayout && !moving) lastPlacement = placed
-@@ -27,0 +43,8 @@
+@@ -25,0 +49,3 @@
++    // While making room for the drop, clip inset faces without allocating a
++    // new GPU layer at every intermediate size. Flush edges still need it.
++    maskContent: software || keepMaskOnResize || moving || !workspace?.draggedPanel
+@@ -27,0 +54,8 @@
 +    // R37 (Meridiana d338e66f; Daniel 21/11/2026: «il ridimensionamento delle schede è molto scattante in qualsiasi
 +    // fase»): while an edge of the workspace is dragged what the card holds keeps its size, laid out again once at the
 +    // release. The card itself, its head and its cross follow the pointer.
@@ -6718,17 +7538,20 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    onHoldingChanged: if (holding) held=Qt.size(contentItem.width, contentItem.height)
 +    bodyWidth: holding ? held.width : -1
 +    bodyHeight: holding ? held.height : -1
-@@ -29 +52 @@
+@@ -29 +63 @@
 -    closeTip: L.closeCard
 +    closeTip: shell.words.closeCard
-@@ -36,2 +59,2 @@
+@@ -36,2 +70,2 @@
 -        animated: panel.workspace && panel.workspace.phaseTransition
 -        suppressed: panel.moving && (panel.workspace.ghostReady || panel.workspace.landing)
 +        animated: !!(panel.workspace && panel.workspace.phaseTransition)
 +        suppressed: !!(panel.moving && panel.workspace && (panel.workspace.ghostReady || panel.workspace.landing))
-@@ -49,0 +73 @@
+@@ -49,0 +84 @@
 +    flush: workspace?.panelFlush?.(panelId) === true
-@@ -66,27 +90,30 @@
+@@ -63 +98 @@
+-    titleShown: !groupTabs.visible
++    titleShown: !panel.grouped
+@@ -66,29 +101,28 @@
 -    readonly property real headLead: groupTabs.visible ? groupTabs.width : Theme.measureText(title, "title").width
 -    M.Segments {
 -        id: groupTabs; parent: panel.headRow; objectName: panel.panelId+"GroupTabs"
@@ -6756,60 +7579,123 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                    const card=panel.members[groupTabs.indexAt(pressX)]
 -                    if(!card) return
 -                    carried=card.panelId; panel.workspace.beginDrag(card,start)
-+    readonly property real headLead: groupTabs.visible ? groupTabs.x + groupTabs.width : Theme.measureText(title, "title").width
+-                }
+-                if(carried) panel.workspace.moveDrag(pos)
++    readonly property real headLead: panel.grouped ? groupTabs.x + groupTabs.width : Theme.measureText(title, "title").width
 +    Item {
 +        id: tabLane
 +        parent: panel.headRow
-+        visible: !panel.stacked && panel.members.length > 1 && !panel.floating
-+        width: panel.headRow.width
-+        height: groupTabs.implicitHeight
++        // the lane whose tab is being carried stays until the release, its grip holding the pointer; left alone, its
++        // card shows its title meanwhile, and the lane takes no room and draws nothing beside it
++        visible: panel.grouped || tabGrip.carrying
++        opacity: panel.grouped ? 1 : 0
++        width: panel.grouped ? panel.headRow.width : 0
++        height: panel.grouped ? panel.headRow.height : 0
++        // Daniel 18/12/2026 (the title bars all of one size, the same gap from every thing): the tabs are a control high
++        // on one line, from the bar's start to the «?» or the cross, as the title they replace; a long name ends with
++        // the dots and its tooltip says it whole (Segments)
 +        M.Segments {
 +            id: groupTabs
 +            objectName: panel.panelId + "GroupTabs"
-+            readonly property real inset: panel.headRow.parent.x
-+            width: Math.min(implicitWidth, Math.max(0, 2 * (tabLane.width + inset) - panel.width))
-+            x: Math.max(0, (panel.width - width) / 2 - inset)
++            width: tabLane.width
++            height: tabLane.height
 +            model: visible ? panel.members.map(p=>({text:p.title,tip:p.title})) : []
 +            currentIndex: panel.members.findIndex(p=>p.panelId===panel.panelId)
 +            onActivated: index => panel.workspace.selectPanel(panel.members[index].panelId)
 +            function indexAt(x) { for(let i=0;i<panel.members.length;i++) if(x-leftPadding<segmentX(i)+segmentWidth(i)) return i; return panel.members.length-1 }
-+            // Over the segments, leaving them the hover (their tooltip): a click chooses the segment under it, a press
-+            // carried past the title's distance carries that segment's card (its picture, even if it is behind the
-+            // one shown, which stays). A DragHandler here took the click of the segment for a drag.
-+            MouseArea {
-+                objectName: panel.panelId+"GroupTabsGrip"
-+                anchors.fill: parent; z: 1
-+                acceptedButtons: Qt.LeftButton | Qt.RightButton
-+                property point start
-+                property string carried: ""
-+                property real pressX
-+                onPressed: mouse => {
-+                    start=mapToItem(panel.workspace,mouse.x,mouse.y); pressX=mouse.x; carried=""
-+                    if(mouse.button===Qt.RightButton) panel.workspace.titleMenuAt(start.x,start.y)
-@@ -94 +121,15 @@
--                if(carried) panel.workspace.moveDrag(pos)
-+                onPositionChanged: mouse => {
-+                    if(!(mouse.buttons & Qt.LeftButton)) return
-+                    const pos=mapToItem(panel.workspace,mouse.x,mouse.y)
-+                    if(!carried && Math.abs(pos.x-start.x)+Math.abs(pos.y-start.y)>Theme.space.M) {
-+                        const card=panel.members[groupTabs.indexAt(pressX)]
-+                        if(!card) return
-+                        carried=card.panelId; panel.workspace.beginDrag(card,start)
-+                    }
-+                    if(carried) panel.workspace.moveDrag(pos)
-+                }
-+                onReleased: mouse => {
-+                    if(mouse.button!==Qt.LeftButton) return
-+                    if(carried) { carried=""; panel.workspace.finishDrag() } else groupTabs.choose(groupTabs.indexAt(mouse.x))
-+                }
-+                onCanceled: if(carried) { carried=""; panel.workspace.cancelDrag() }
-@@ -96,2 +136,0 @@
++            Grip {
++                id: tabGrip
++                objectName: panel.panelId + "GroupTabsGrip"
++                anchors.fill: parent
++                z: 1
++                tabs: true
+@@ -96,5 +130,2 @@
 -            onReleased: mouse => { if(carried) { carried=""; panel.workspace.finishDrag() } else groupTabs.choose(groupTabs.indexAt(mouse.x)) }
 -            onCanceled: if(carried) { carried=""; panel.workspace.cancelDrag() }
-@@ -106 +145,2 @@
+-        }
+-    }
+-    // R570: carried off its column it floats over the views: it keeps the pointer where its content does not take it
++        }
++    }
+@@ -102 +133,12 @@
+-    // This hit area is parented to the card, not its default content slot.
++
++    // Daniel 18/12/2026 («il puntatore di spostamento compare solo sul punto che serve davvero a trascinare»): a card
++    // is carried from its title when it stands alone, from its own tab when it is in a group (the segments' grip
++    // above); the four arrows show there and nowhere else, never on the rest of the head nor on its commands. The
++    // rest of the head only opens the title's menu with the right button.
++    Grip {
++        objectName: panel.panelId + "TitleDrag"
++        parent: panel.titleItem
++        visible: !panel.grouped
++        anchors.fill: parent
++        onDoubleClicked: panel.workspace.floatPanel(panel.panelId)
++    }
+@@ -104,5 +146,16 @@
+-        parent: panel
+-        objectName: panel.panelId + "TitleDrag"
 -        x: Theme.layout.TITLE_X; y: Theme.space.XS
-+        visible: !groupTabs.visible
-+        x: panel.titleX; y: Theme.space.XS
+-        width: Math.max(Theme.space.XXXL, panel.width-Theme.space.XXXL*2)
+-        height: Theme.size.CONTROL
++        objectName: panel.panelId + "HeadMenu"
++        parent: panel.headRow.parent
++        z: -1
++        x: -parent.x
++        y: -parent.y
++        width: parent.x + parent.width
++        height: parent.y + parent.height
++        acceptedButtons: Qt.RightButton
++        onPressed: mouse => { const p = mapToItem(panel.workspace, mouse.x, mouse.y); panel.workspace.titleMenuAt(p.x, p.y) }
++    }
++    // A press carries its card only past the theme's distance (Theme.space.M): a click on a tab only brings it forward.
++    component Grip: MouseArea {
++        property bool tabs: false
++        property point start
++        property var card
++        property bool carrying: false
+@@ -111,2 +164 @@
+-        property point start
+-        property bool carrying: false
++        preventStealing: true
+@@ -114,2 +166,6 @@
+-            if(mouse.button===Qt.RightButton) { const p=mapToItem(panel.workspace,mouse.x,mouse.y); panel.workspace.titleMenuAt(p.x,p.y); return }
+-            start=mapToItem(panel.workspace, mouse.x, mouse.y); carrying=false }
++            carrying = false
++            start = mapToItem(panel.workspace, mouse.x, mouse.y)
++            card = tabs ? panel.members[groupTabs.indexAt(mouse.x)] : panel
++            if (mouse.button === Qt.RightButton) panel.workspace.titleMenuAt(start.x, start.y)
++        }
++        onPressedButtonsChanged: dragGrip.track(this, !!(pressedButtons & Qt.LeftButton))
+@@ -117,4 +173,5 @@
+-            if (!pressed) return
+-            const pos=mapToItem(panel.workspace,mouse.x,mouse.y)
+-            if (!carrying && Math.abs(pos.x-start.x)+Math.abs(pos.y-start.y)>Theme.space.M) {
+-                carrying=true; panel.workspace.beginDrag(panel, start)
++            if (!(mouse.buttons & Qt.LeftButton) || !card) return
++            const pos = mapToItem(panel.workspace, mouse.x, mouse.y)
++            if (!carrying && Math.abs(pos.x-start.x) + Math.abs(pos.y-start.y) > Theme.space.M) {
++                carrying = true
++                panel.workspace.beginDrag(card, start)
+@@ -122,5 +179,12 @@
+-            if(carrying) panel.workspace.moveDrag(pos)
+-        }
+-        onReleased: { if(carrying) panel.workspace.finishDrag(); carrying=false }
+-        onCanceled: { panel.workspace.cancelDrag(); carrying=false }
+-        onDoubleClicked: panel.workspace.floatPanel(panel.panelId)
++            if (carrying) panel.workspace.moveDrag(pos)
++        }
++        onReleased: mouse => {
++            if (mouse.button !== Qt.LeftButton) return
++            if (carrying) panel.workspace.finishDrag()
++            else if (tabs && card) panel.workspace.selectPanel(card.panelId)
++            carrying = false
++        }
++        onCanceled: {
++            if (carrying) panel.workspace.cancelDrag()
++            carrying = false
++        }
+@@ -135,0 +200 @@
++        onPressedChanged: dragGrip.track(this, pressed)
 ```
 
 <!-- Shell/FallbackFile.qml -->
@@ -8665,15 +9551,31 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Shell/Workbench.qml -->
 ### Shell/Workbench.qml
 
+18/12/2026. La scheda portata esce subito dal gruppo e si solleva da sola, col suo titolo sopra la foto del corpo. Le disposizioni salvate con schede ritirate restano valide e la scheda che le nomina in groupWith ne prende il posto.
+
+16/12/2026. La presa di Casa mantiene il puntatore durante il trascinamento anche fuori dal controllo.
+
+Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni dei divisori e centro fermo durante il trasporto come in Meridiana. Sopra una carta già presente il rettangolo indica lo spazio finale e la divisione si anima al rilascio.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Shell/Workbench.qml
 +++ Shell/Workbench.qml
 @@ -8 +8 @@
 -import "../../.." as Prototype
 +import Casa.Dialogs as D
-@@ -11,0 +12,20 @@
+@@ -11,0 +12,30 @@
 +    required property var controller
 +    property var shell: controller.scaffold
++    // A former split page retains its divider shares. Other pages use dock extents.
++    property var splitPages: []
++    // Hosts can reveal a card without toggling it closed, e.g. on navigation.
++    signal panelSelected(string id)
++    function revealPanel(id) {
++        const card = workspace.panels.find(p => p.panelId === id)
++        if (!card || !card.phaseAllowed) return
++        card.opened = true
++        workspace.selectPanel(id)
++    }
 +    // Keep references, not snapshots. A binding follows only the command it displays.
 +    readonly property var commandStates: {
 +        const states = Object.create(null)
@@ -8692,28 +9594,28 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property Component footerSlot: null
 +    readonly property real bottomMargin: Theme.layout.GAP
 +    readonly property real tabMargin: Theme.layout.GAP
-@@ -13,2 +33,2 @@
+@@ -13,2 +43,2 @@
 -    width: 1600; height: 960; minimumWidth: 800; minimumHeight: 560
 -    visible: false; title: L.title; color: Theme.colors.window
 +    width: 1600; height: 960; minimumWidth: 600; minimumHeight: 560
 +    visible: false; title: shell.words.title; color: Theme.colors.window
-@@ -18 +38 @@
+@@ -18 +48 @@
 -        shell.closeRequested()
 +        close.accepted = controller.request_close()
-@@ -21 +41,4 @@
+@@ -21 +51,4 @@
 -    property string phase: "model"
 +    property string phase: controller.currentPage
 +    property string displayedPhase: phase
 +    // the page whose workspace is in place: until then the pages keep the size they had (the PhaseLoaders below)
 +    property string settledPhase: phase
-@@ -23 +45,0 @@
+@@ -23 +55,0 @@
 -    property string displayedPhase: "model"
-@@ -26,2 +48,2 @@
+@@ -26,2 +58,2 @@
 -        const ids = shell.phases.map(p => p.id)
 -        leavingPhase = !Theme.reducedMotion && !fileShown && ids.includes(phase) && ids.includes(displayedPhase) && phase !== displayedPhase ? displayedPhase : ""
 +        const ids = controller.pagesShown
 +        leavingPhase = Theme.phaseMotion && !fileShown && ids.includes(phase) && ids.includes(displayedPhase) && phase !== displayedPhase ? displayedPhase : ""
-@@ -36,14 +58,7 @@
+@@ -36,14 +68,7 @@
 -    Connections { target: Theme; function onReducedMotionChanged() { if (Theme.reducedMotion) { phaseExit.stop(); root.leavingPhase = "" } } }
 -    property var visitedPhases: ["model"]
 -    // The pages of the other phases are made a little at a time once the window is up, so that the first time a phase
@@ -8735,7 +9637,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // put at once, and the page follows the centre only when it is in place (settledPhase): no page follows it while
 +    // the handler moves the panels, whatever order the bindings of `shown` are told in.
 +    onPhaseChanged: { settledPhase=""; workspace.allowPanels(phase); const leaving=displayedPhase, coming=phase; if(leaving) workspace.switchPage(leaving, coming); phaseChanging(); M.Help.close(); workspace.arrangementChanged(); arrangeTimer.restart(); settledPhase=phase; phaseSelected(phase) }
-@@ -51,15 +66,228 @@
+@@ -51,15 +76,228 @@
 -    // Plant opens on the plan alone, as in the Widgets; its 3D and split are chosen there (R402) and kept for the phase.
 -    property var viewOfPhase: ({plant:"plan"})
 -    property string viewPhase: "model"
@@ -8979,7 +9881,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    function beginVeil() { fileVeil.t=0; fileVeil.waitFrames=1; fileVeil.running=true; root.requestUpdate() }
 +    property bool projectDirty: controller.fileController.dirty
 +    onFileOpenChanged: { beginVeil(); M.Help.close() }
-@@ -68,28 +295,0 @@
+@@ -68,28 +305,0 @@
 -    // R483: the old page as a still picture over the window (backend/shell_motion.FileMotion.cover), faded out once the
 -    // new page under it has been drawn (the first frame after the change), then frame by frame (at most 12 % in one, so a
 -    // slow frame slows it and does not skip it), Theme.motion.FAST with a soft end. R521 (Daniel 07/11/2026: «nello
@@ -9008,7 +9910,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    function stopFileMotion() { fileVeil.running=false }
 -    // R23 F6 (docs/studio/39-contratto-backend-qml.md): the backend's requests to the window, answered here; the items
 -    // are visited by name in QML (findNamed, in order, as AssistantHost.find), never from Python
-@@ -108,17 +307,0 @@
+@@ -108,17 +317,0 @@
 -    Connections {
 -        target: shell
 -        function onViewModeRequested(mode) { root.viewMode = mode }
@@ -9026,15 +9928,15 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    }
 -    Binding { target: shell; property: "planStatus"; value: root.planItem && root.planItem.statusText !== undefined ? root.planItem.statusText : "" }
 -    Binding { target: root.planItem; property: "viewMode"; value: root.viewMode; when: !!root.planItem && root.planItem.viewMode !== undefined }
-@@ -128,0 +312,3 @@
+@@ -128,0 +322,3 @@
 +    // the Python filter of the shell (alt.AltTap) is there: it alone tells a tap, since it sees the keys a shortcut
 +    // takes before this item (Alt+Down, 21/11/2026); the handler below opened the menus after them
 +    property bool altFilter: false
-@@ -142 +328,2 @@
+@@ -142 +338,2 @@
 -        if(event.key===Qt.Key_Alt && altArmed && !workspace.draggedPanel) { altArmed=false; event.accepted=true; altTapped() }
 +        if(event.key===Qt.Key_Alt && altArmed && !altFilter && !workspace.draggedPanel) { altArmed=false; event.accepted=true; altTapped() }
 +        else if(event.key===Qt.Key_Alt) altArmed=false
-@@ -177,15 +363,0 @@
+@@ -177,15 +373,0 @@
 -    // R597: the phase shown, for the help of the card's «?» (help_part.HelpBook.cardKey)
 -    Binding { target: typeof helpBook !== "undefined" ? helpBook : null; property: "phase"; value: root.phase; when: target !== null }
 -    property bool helpOpen: false
@@ -9050,10 +9952,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 -        helpMoveTimer.restart()
 -    }
 -    Timer { id: helpMoveTimer; interval: Theme.motion.SLOW; onTriggered: root.helpMoving=false }
-@@ -193 +365 @@
+@@ -193 +375 @@
 -    property string viewMode: "both"
 +    property string viewMode: "page"
-@@ -196,7 +368 @@
+@@ -196,7 +378 @@
 -    readonly property real panelMinimum: (phase === "plant" ? 237 : 284) * Theme.type.BODY / 13
 -    property int checkCount: backend.checkRows.length
 -    property var partSources: ({})
@@ -9062,11 +9964,11 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    property var planItem: planLoader.item
 -    property var chartItem: chart
 +    readonly property real panelMinimum: 284 * Theme.type.BODY / 13
-@@ -204,2 +370 @@
+@@ -204,2 +380 @@
 -    property var sceneItem: sceneLoader.item     // the 3D view and the central panel, for Meridio's home (AssistantHost)
 -    property var centralItem: central
 +    property var partSources: shell.partSources
-@@ -211,0 +377,10 @@
+@@ -211,0 +387,10 @@
 +    // services["workspaces"] (scaffold.py): each page its own workspace, its panels and their arrangement remembered
 +    // apart (Daniel 21/11/2026); without it one workspace for the window, as Meridiana
 +    readonly property bool pageWorkspaces: shell.panelMemory==="page"
@@ -9077,7 +9979,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property var pagePanels: shell.pagePanels
 +    readonly property var pageSpans: shell.pageSpans
 +    function onPage(id, page) { const list=pagePanels[page]; return !list || list.indexOf(id)>=0 }
-@@ -213,5 +388,24 @@
+@@ -213,5 +398,30 @@
 -    function savedLayout() { return {layout: cleanScreen && cleanLayout ? cleanLayout : workspace.snapshot(), shapes: shapeLayouts, dialogs: M.DialogSizes.sizes} }
 -    // R549: the saved state comes with Project and Properties shown on their sides (shell_state.at_start); Checks as
 -    // the window's height wants it, as at the first start
@@ -9093,6 +9995,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        else { restoresAsked = restoresAsked.concat([state]); restoreLater.ask() }
 +    }
 +    function applyLayout(state) {
++        if (state?.version === layoutVersion) {
++            workspace.upgrade(state.layout, phase)
++            for (const [page, saved] of Object.entries(state.pages || {})) workspace.upgrade(saved, page)
++            for (const [shape, saved] of Object.entries(state.shapes || {}))
++                workspace.upgrade(saved, shape.split("@").pop())
++        }
 +        if (!state || state.version !== layoutVersion || !workspace.validLayout(state.layout)) {
 +            pageStates = {}; shapeLayouts = {}; shapePins = {}
 +            workspace.put(workspace.pageState(phase, true), false)
@@ -9107,12 +10015,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // the restores asked before the workspace was ready, in their order, a turn later (after the workspace's own)
 +    property var restoresAsked: []
 +    M.Later { id: restoreLater; onTriggered: { const asked = root.restoresAsked; root.restoresAsked = []; for (const state of asked) root.applyLayout(state) } }
-@@ -219,2 +413,2 @@
+@@ -219,2 +429,2 @@
 -    onWidthChanged: arrangeTimer.restart()
 -    onHeightChanged: arrangeTimer.restart()
 +    onWidthChanged: { arrangeTimer.restart(); controller.dialogController.set_bounds(width, height) }
 +    onHeightChanged: { arrangeTimer.restart(); controller.dialogController.set_bounds(width, height) }
-@@ -222 +416,11 @@
+@@ -222 +432,11 @@
 -    Timer { id: arrangeTimer; interval: Theme.motion.NORMAL; onTriggered: root.arrange() }
 +    Timer { id: arrangeTimer; interval: Theme.motion.NORMAL; onTriggered: {
 +        root.arrange()
@@ -9125,24 +10033,24 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            first.sizeForPreparation()
 +        }
 +    } }
-@@ -231 +435,5 @@
+@@ -231 +451,5 @@
 -        const next=shell.layoutFor(width,height,phase,{previous:was,toolbar:toolbarMode==="icons" ? "icons" : "text",needs:phaseHeader.layoutNeeds,columns:[workspace.leftExtent,workspace.rightExtent],checks:workspace.bottomExtent,pins:shapePins[was.shape || ""] || {}})
 +        // a bar mode fixed by the host ("under", "beside": ShellController.bind) is what the bar shows, so the
 +        // arrangement takes it as chosen and never says «the icons alone» while the words stay (the showcase, 20/11/2026)
 +        const fixedBar=toolbarMode==="under" || toolbarMode==="beside" ? {bar:toolbarMode} : {}
 +        const next=shell.layoutFor(width,height,phase,{previous:was,toolbar:toolbarMode==="icons" ? "icons" : "text",needs:phaseHeader.layoutNeeds,columns:[workspace.leftExtent,workspace.rightExtent],checks:workspace.bottomExtent,pins:Object.assign({},shapePins[was.shape || ""] || {},fixedBar)})
 +        if(pageWorkspaces) { arrangementInfo=next; return }
-@@ -234,2 +442,2 @@
+@@ -234,2 +458,2 @@
 -            if(was.shape) shapeLayouts[was.shape]=before
 -            if(shapeLayouts[next.shape]) { workspace.put(shapeLayouts[next.shape]); remembered=true; sideProject(next.panels,false) }
 +            if(was.shape) shapeLayouts[shapeKey(was.shape)]=before
 +            if(workspace.validLayout(shapeLayouts[shapeKey(next.shape)])) { workspace.put(shapeLayouts[shapeKey(next.shape)]); remembered=true; sideProject(next.panels,false) }
-@@ -258,2 +466,2 @@
+@@ -258,2 +482,2 @@
 -        if(panels==="together" && project.zone==="left") project.zone="right"
 -        else if(back && panels==="apart" && project.zone==="right") project.zone="left"
 +        if(panels==="together" && project.zone==="left") { workspace.unstack(project.panelId); project.zone="right" }
 +        else if(back && panels==="apart" && project.zone==="right") { workspace.unstack(project.panelId); project.zone="left" }
-@@ -275,22 +483,15 @@
+@@ -275,22 +499,15 @@
 -    property string inspectorTitle: phase==="plant" ? L.plant : phase==="report" ? L.deliverables : ["production","consumption","economics"].includes(phase) ? L.data : L.properties
 -    function showPhase(value) { if(typeof motion!=="undefined" && motion) motion.phase(value, phase, fileOpen); else { fileOpen=false; phase=value } }
 -    function openObjects() { if (objectPicker.visible) objectPicker.close(); else objectPicker.openFrom(phaseHeader.objectTool) }
@@ -9180,11 +10088,11 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        else if (command === "menu_bar") altTapped()
 +        else if (command === "fullscreen") controller.frameController.toggle_fullscreen()
 +    }
-@@ -297,0 +499,3 @@
+@@ -297,0 +515,3 @@
 +    property bool escTaken: false
 +    Shortcut { sequence: "Esc"; enabled: !root.escTaken; onActivated: { if(M.Help.close()) return; if(root.fileOpen) controller.show_view("pages"); else if(root.menuOpen && !root.menuAlways) { root.menuOpen=false; root.returnFocus() } else workspace.cancelDrag() } }
 +    Connections { target: shell; function onCommandRequested(command) { root.runCommand(command) } }
-@@ -305,43 +509,2 @@
+@@ -305,43 +525,2 @@
 -        M.MenuItem { text: L.tools; checkable: true; checked: root.toolsShown; onTriggered: root.toolsShown=!root.toolsShown }
 -    }
 -    // R375: the picker of 3D objects hangs from its tool button (PhaseHeader.objectTool); the command toggles it
@@ -9230,22 +10138,22 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    Shortcut { sequence: "Esc"; enabled: !root.escTaken; onActivated: { if(M.Help.close()) return; if(root.fileOpen) root.fileOpen=false; else if(root.menuOpen && !root.menuAlways) { root.menuOpen=false; root.returnFocus() } else { root.helpOpen=false; workspace.cancelDrag(); shell.escape() } } }
 +        M.MenuItem { text: shell.words.tools; checkable: true; checked: root.toolsShown; onTriggered: root.toolsShown=!root.toolsShown }
 +    }
-@@ -362,0 +526,2 @@
+@@ -362,0 +542,2 @@
 +        TitleBar { width: root.width; controller: root.controller
 +            visible: controller.frameController.mode === "casa"; height: visible ? implicitHeight : 0 }
-@@ -365 +530,5 @@
+@@ -365 +546,5 @@
 -            height: root.menuOpen ? Theme.size.CONTROL : 0
 +            // Daniel 21/11/2026 («la comparsa della barra menu Alt è molto scattosa e lenta», over a table of 50,000
 +            // rows): its room is taken and given back in one step, so the page is laid out once; the bar comes and
 +            // goes by its opacity and a slide, with the kit's duration and curve (before, its height grew frame by
 +            // frame and every frame laid out the page and its table again)
 +            height: root.menuOpen || menusFade.running ? Theme.size.CONTROL : 0
-@@ -367 +536,3 @@
+@@ -367 +552,3 @@
 -            Behavior on height { NumberAnimation { duration: Theme.motion.NORMAL; easing.type: Theme.motion.EASE } }
 +            opacity: root.menuOpen ? 1 : 0
 +            Behavior on opacity { NumberAnimation { id: menusFade; duration: Theme.reducedMotion ? 0 : Theme.motion.NORMAL; easing.type: Theme.motion.EASE } }
 +            transform: Translate { y: (menus.opacity-1)*Theme.space.S }
-@@ -403,4 +574,5 @@
+@@ -403,4 +590,5 @@
 -                                text: modelData.text; shortcutText: modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && shell.commandEnabled[modelData.id]!==false
 -                                // R646: Full screen says it is on with the check of the menus
 -                                // (not checkable: a click would break the binding; the window's state says it)
@@ -9255,35 +10163,35 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                                // R646: Full screen says it is on with the check of the menus, and so does a command
 +                                // with two states (Command.checked); not checkable: a click would break the binding
 +                                checked: modelData.id==="fullscreen" && root.visibility===Window.FullScreen || commandStates[modelData.id]?.checked===true
-@@ -416 +588,2 @@
+@@ -416 +604,2 @@
 -                                        text: modelData.text; shortcutText: modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && shell.commandEnabled[modelData.id]!==false
 +                                        text: modelData.text; shortcutText: commandStates[modelData.id]?.note || modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && commandStates[modelData.id]?.enabled!==false
 +                                        checked: commandStates[modelData.id]?.checked===true
-@@ -433 +606 @@
+@@ -433 +622 @@
 -            trailingCanMove: views.shown         // R553: above the views when the bar has no room; no views, it stays
 +            trailingCanMove: false         // R553: above the views when the bar has no room; no views, it stays
-@@ -435 +608 @@
+@@ -435 +624 @@
 -            selectedTool: root.planItem ? root.planItem.tool : ""
 +            selectedTool: ""
-@@ -437 +610 @@
+@@ -437 +626 @@
 -            barMode: root.toolbarMode==="auto" ? (root.arrangementInfo.bar || (root.height < shell.metrics.lowWindow ? "beside" : "under")) : root.toolbarMode
 +            preferredMode: root.toolbarMode==="auto" ? (root.arrangementInfo.bar || (root.height < shell.metrics.lowWindow ? "beside" : "under")) : root.toolbarMode
-@@ -439 +612 @@
+@@ -439 +628 @@
 -            onFileRequested: root.fileOpen=!root.fileOpen
 +            onFileRequested: controller.show_view(root.fileOpen ? "pages" : "file")
-@@ -448,0 +622 @@
+@@ -448,0 +638 @@
 +            Component.onCompleted: M.ControlMetrics.watchTouchpad(this)
-@@ -451 +625 @@
+@@ -451 +641 @@
 -                Repeater { model: sideTools.visible ? shell.phases.find(p=>p.id===root.phase).groups : []
 +                Repeater { model: sideTools.visible ? phaseHeader.phases.find(p=>p.id===root.phase).groups : []
-@@ -458,0 +633,3 @@
+@@ -458,0 +649,3 @@
 +                                // R731: as on the bar (PhaseHeader), the face's command whose job runs
 +                                readonly property string busyTip: typeof work !== "undefined" && work !== null
 +                                    ? work.busyCommands[face.command] || "" : ""
-@@ -463,0 +641,2 @@
+@@ -463,0 +657,2 @@
 +                                        tipHost: sideLoader
 +                                        disabledReason: commandStates[sideLoader.face.command]?.note || ""
-@@ -465,4 +644,6 @@
+@@ -465,4 +660,6 @@
 -                                        text: sideLoader.face.label
 -                                        iconName: sideLoader.face.icon; tip: sideLoader.face.tip
 -                                        enabled: sideLoader.face.enabled && shell.commandEnabled[sideLoader.face.command]!==false
@@ -9294,33 +10202,31 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                                        busyTip: sideLoader.busyTip
 +                                        enabled: !busy && sideLoader.face.enabled && commandStates[sideLoader.face.command]?.enabled!==false
 +                                        active: phaseHeader.toolMatches(sideLoader.face.command) || commandStates[sideLoader.face.command]?.checked===true
-@@ -475,0 +657,2 @@
+@@ -475,0 +673,2 @@
 +                                        tipHost: sideLoader
 +                                        disabledReason: commandStates[sideLoader.face.command]?.note || ""
-@@ -478 +661 @@
+@@ -478 +677 @@
 -                                        iconName: sideLoader.face.icon; tip: sideLoader.face.faceTip
 +                                        iconName: commandStates[sideLoader.face.command]?.currentIcon || sideLoader.face.icon; tip: sideLoader.face.faceTip
-@@ -479,0 +663 @@
+@@ -479,0 +679 @@
 +                                        busyTip: sideLoader.busyTip
-@@ -481,3 +665,3 @@
+@@ -481,3 +681,3 @@
 -                                        mainEnabled: sideLoader.face.enabled && shell.commandEnabled[sideLoader.face.command]!==false
 -                                        active: phaseHeader.toolMatches(sideLoader.face.command)
 -                                        stripActive: sideLoader.family.some(t=>t.command!==sideLoader.face.command && phaseHeader.toolMatches(t.command))
 +                                        mainEnabled: !busyTip && sideLoader.face.enabled && commandStates[sideLoader.face.command]?.enabled!==false
 +                                        active: phaseHeader.toolMatches(sideLoader.face.command) || commandStates[sideLoader.face.command]?.checked===true
 +                                        stripActive: sideLoader.family.some(t=>t.command!==sideLoader.face.command && (phaseHeader.toolMatches(t.command) || commandStates[t.command]?.checked===true))
-@@ -512,0 +697,4 @@
+@@ -512,0 +713,4 @@
 +        // set with the page (allowPanels): read in a binding of the cards' geometry, the page started its change
 +        // handler in the middle of it (a binding loop)
 +        property bool bottomUnderCenter: shell.bottomSpan==="center"
 +        readonly property real centreShare: 0.6
-@@ -526 +714,36 @@
+@@ -526 +730,34 @@
 -        property var panels: [project, properties, checks]
 +        // R37 (Meridiana d338e66f): an edge or the line between two cards is being dragged: the cards hold what they
 +        // show (DockPanel.held), the page in the middle keeps its size and is laid out once at the release
 +        property bool resizing: false
-+        // the sign of the border taken (Qt.SplitVCursor, Qt.SplitHCursor), kept by resizeCursorCover for the whole gesture
-+        property int resizeCursor: Qt.ArrowCursor
 +        // Daniel 21/11/2026 («vorrei che il contenuto si spostasse dinamicamente... come Electron»): the content follows
 +        // the border live; what costs (the tables' heights and wrapped texts) waits for the release
 +        // (ControlMetrics.resizing). Only when a step still costs past 33 ms, the median of the last five (from the new
@@ -9352,14 +10258,24 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            for (let i=0; i<hostPanels.count; i++) { const p=hostPanels.itemAt(i); if(p) list.push(p) }
 +            return list
 +        }
-@@ -544,0 +768,6 @@
+@@ -537,0 +775,3 @@
++        // Over an existing card the preview owns the projected rectangle.
++        // Resize the neighbours once, during landing, not on each hover.
++        readonly property var reflowTarget: dragTarget?.anchor ? null : dragTarget
+@@ -539 +779,3 @@
+-        function tabMembers(zone) { const r=revision; return members(zone).filter(p=>!(stacks[zone] || []).includes(p.panelId)) }
++        // A card carried leaves its group at once (Daniel 18/12/2026: a tab carried away takes only its own card): the
++        // tabs left close up and the next one is shown, the carried one is back only if the carry is cancelled.
++        function tabMembers(zone) { const r=revision; return members(zone).filter(p=>p.panelId!==draggedPanel && !(stacks[zone] || []).includes(p.panelId)) }
+@@ -545 +787,14 @@
+-        function sliceList(zone, target=dragTarget) {
 +        // The centre, the cards and the resize handles share the same three lists.
 +        // Drag previews still need a separate, hypothetical placement.
 +        readonly property bool placingPage: !root.settledPhase
 +        readonly property var leftSlices: slices("left", null)
 +        readonly property var rightSlices: slices("right", null)
 +        readonly property var bottomSlices: slices("bottom", null)
-@@ -545,0 +775,7 @@
++        function sliceList(zone, target=reflowTarget) {
 +            if (target) return slices(zone, target)
 +            if (zone === "left") return leftSlices
 +            if (zone === "right") return rightSlices
@@ -9367,11 +10283,57 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            return slices(zone, null)
 +        }
 +        function slices(zone, target) {
-@@ -565 +801 @@
+@@ -561 +816 @@
+-        function sliceRect(zone, key, target=dragTarget) {
++        function sliceRect(zone, key, target=reflowTarget) {
+@@ -565 +820 @@
 -            const room=(across ? whole.width : whole.height)-gap*(line.length-1)
 +            const room=Math.max(0,(across ? whole.width : whole.height)-gap*(line.length-1))
-@@ -575 +811,22 @@
+@@ -575 +830,65 @@
 -        function put(state, animate=true) { if(!state) return; settling=animate; stacks=state.stacks || {left:[],right:[],bottom:[]}; weights=state.weights || {}; leftExtent=state.left;rightExtent=state.right;bottomExtent=state.bottom;selected=state.selected;root.viewMode=state.view
++        // Only explicitly introduced cards can be absent from older snapshots, and only withdrawn ones present (a group
++        // of tabs turned into one card of sections, Quotario 18/12/2026). Siblings of a former single dock inherit its
++        // side, visibility and slot; a card that names a withdrawn one in groupWith takes its place: its slice, its
++        // weight, its turn as the one shown. The withdrawn cards then leave the snapshot, which stays valid: the
++        // other cards, the sides and the window's own choices are kept.
++        function upgrade(state, page) {
++            if (!Array.isArray(state?.panels)) return
++            const declared = id => panels.some(p => p.panelId === id)
++            const withdrawn = state.panels.filter(p => !declared(p?.id)).map(p => p?.id)
++            if (state.panels.length - withdrawn.length >= panels.length && !withdrawn.length) return
++            const defaults = pageState(page, true)
++            for (const spec of hostPanels.model) {
++                if (!spec.newDock || state.panels.some(p => p?.id === spec.id)) continue
++                const item = defaults.panels.find(p => p.id === spec.id)
++                const original = state.panels.find(p => p?.id === spec.groupWith)
++                if (original && root.onPage(spec.id, page)) {
++                    const replacing = withdrawn.includes(original.id)
++                    item.opened = original.opened
++                    if (original.zone !== "floating") {
++                        item.zone = original.zone
++                        const stack = state.stacks?.[item.zone]
++                        if (Array.isArray(stack) && stack.includes(original.id))
++                            state.stacks[item.zone] = replacing ? stack.map(id => id === original.id ? spec.id : id)
++                                                                : tabLine(stack, original.id)
++                        if (replacing && state.weights && state.weights[original.id] > 0)
++                            state.weights[spec.id] = state.weights[original.id]
++                        if (state.selected && (replacing ? state.selected[item.zone] === original.id
++                                : !state.panels.some(p => p?.id === state.selected[item.zone] && p.opened)))
++                            state.selected[item.zone] = replacing ? spec.id : original.id
++                    } else if (replacing) {
++                        item.zone = "floating"
++                        for (const key of ["x", "y", "width", "height"]) item[key] = original[key]
++                    }
++                }
++                state.panels.push(item)
++            }
++            if (!withdrawn.length) return
++            state.panels = state.panels.filter(p => declared(p?.id))
++            for (const zone of Object.keys(state.stacks || {}))
++                if (Array.isArray(state.stacks[zone])) state.stacks[zone] = state.stacks[zone].filter(id => id === "*" || declared(id))
++            for (const id of withdrawn) if (state.weights) delete state.weights[id]
++            for (const zone of Object.keys(state.selected || {})) if (!declared(state.selected[zone])) state.selected[zone] = ""
++        }
 +        function validLayout(state) {
 +            const zones = ["left", "right", "bottom"]
 +            if (!state || !state.stacks || !state.weights || !state.selected || !Array.isArray(state.panels)
@@ -9394,9 +10356,14 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                })
 +        }
 +        function put(state, animate=true) { if(!state) return; settling=animate; stacks=state.stacks; weights=state.weights; leftExtent=state.left;rightExtent=state.right;bottomExtent=state.bottom;selected=state.selected;root.viewMode=state.view
-@@ -581,0 +839 @@
+@@ -581 +900,2 @@
+-        function has(zone, target=dragTarget) { return sliceList(zone,target).length>0 }
++        function has(zone, target=reflowTarget) { return sliceList(zone,target).length>0 }
 +        function panelFlush(id) { return root.controller.panels.find(panel => panel.id === id)?.flush === true }
-@@ -584,0 +843,11 @@
+@@ -583 +903 @@
+-        function slot(zone, target=dragTarget) {
++        function slot(zone, target=reflowTarget) {
+@@ -584,0 +905,26 @@
 +            return bounds(zone, has("left",target) ? leftExtent : null, has("right",target) ? rightExtent : null,
 +                          has("bottom",target) ? bottomExtent : null, bottomUnderCenter)
 +        }
@@ -9405,10 +10372,25 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            const state = validLayout(root.pageStates[key]) ? root.pageStates[key] : pageState(key, true)
 +            const extent = side => state.panels.some(p => p.opened && p.zone === side && root.onPage(p.id, key)) ? state[side] : null
 +            return bounds("center", extent("left"), extent("right"), extent("bottom"),
-+                          (root.pageSpans[key] || shell.bottomSpan) === "center")
++                          (root.pageSpans[key] || shell.bottomSpan) === "center", key)
 +        }
-+        function bounds(zone, left, right, bottom, underCenter) {
-@@ -586,3 +855,7 @@
++        readonly property real splitMinimum: Math.min(splitRoom / 2, 3 * Theme.size.CONTROL + 2 * Theme.layout.PAD)
++        readonly property real splitRoom: Math.max(0, height - Theme.layout.GAP)
++        function clampSplit(size) { return Math.max(splitMinimum, Math.min(splitRoom - splitMinimum, size)) }
++        function splitHeight(page, desired) {
++            const shares = M.DialogSizes.sizes["split:" + page]
++            const valid = Array.isArray(shares) && shares.length === 2 && shares.every(n => Number.isFinite(n) && n > 0)
++            const upper = valid ? shares[0] / (shares[0] + shares[1]) : 0.5
++            const size = resizingBottom ? desired : splitRoom - Math.round(splitRoom * upper)
++            return clampSplit(size)
++        }
++        property bool resizingBottom: false
++        function keepSplit(size) {
++            size = clampSplit(size)
++            M.DialogSizes.sizes = Object.assign({}, M.DialogSizes.sizes, {["split:" + root.phase]: [splitRoom-size, size]})
++        }
++        function bounds(zone, left, right, bottom, underCenter, page=root.phase) {
+@@ -586,3 +932,8 @@
 -            const l=has("left",target) ? Math.round(Math.min(leftExtent,width*0.32)) : 0
 -            const r=has("right",target) ? Math.round(Math.max(root.panelMinimum,Math.min(rightExtent,width*0.34))) : 0
 -            const b=has("bottom",target) ? Math.round(Math.min(bottomExtent,height*0.48)) : 0
@@ -9417,17 +10399,20 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            // bottom_span "center": in a low window the bottom panel gives way before the centre (Daniel 20/11/2026:
 +            // at 1100 x 700 the Description stood higher than the bill): the centre keeps at least centreShare of
 +            // the height, the panel takes the rest, never less than Theme.size.PANEL_MIN nor more than its own extent
-+            const b=bottom !== null ? Math.round(Math.min(bottom,underCenter
++            const b=bottom !== null && root.splitPages.includes(page) ? splitHeight(page, bottom)
++                : bottom !== null ? Math.round(Math.min(bottom,underCenter
 +                ? Math.max(Theme.size.PANEL_MIN,height*(1-centreShare)-Theme.layout.GAP) : height*0.48)) : 0
-@@ -590 +863,3 @@
+@@ -590 +941,3 @@
 -            if(zone==="left") return Qt.rect(0,0,l,height-b-bg)
 +            // services["bottom_span"]: "wide" (Meridiana) runs the bottom under the left and the centre; "center" only
 +            // under the centre, and the left goes to the foot as the right does
 +            if(zone==="left") return Qt.rect(0,0,l,underCenter ? height : height-b-bg)
-@@ -592 +867 @@
+@@ -592 +945 @@
 -            if(zone==="bottom") return Qt.rect(0,height-b,width-r-rg,b)
 +            if(zone==="bottom") return underCenter ? Qt.rect(l+lg,height-b,width-l-lg-r-rg,b) : Qt.rect(0,height-b,width-r-rg,b)
-@@ -594,0 +870,34 @@
+@@ -595,2 +948,36 @@
+-        function selectPanel(id) { const p=panels.find(p => p.panelId===id); const next=Object.assign({},selected); next[p.zone]=id; selected=next; arrangementChanged() }
+-        function togglePanel(id) { const p=panels.find(p => p.panelId===id); if(p) { if(p.opened && !p.selected) selectPanel(id); else p.opened=!p.opened; if(p.opened) selectPanel(id); arrangementChanged() } }
 +        // A page's workspace at its first visit, as its host declared it (scaffold.workspaceFor); what it does not
 +        // declare stays as the window has it. `home`: as at the first start (Restore the default layout)
 +        function pageState(page, home) {
@@ -9462,10 +10447,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            if (root.pageWorkspaces) workspace.put(workspace.pageState(root.phase, true), false)
 +            workspace.initialized = true
 +        } }
-@@ -596 +905 @@
--        function togglePanel(id) { const p=panels.find(p => p.panelId===id); if(p) { if(p.opened && !p.selected) selectPanel(id); else p.opened=!p.opened; if(p.opened) selectPanel(id); arrangementChanged() } }
++        function selectPanel(id) { const p=panels.find(p => p.panelId===id); const next=Object.assign({},selected); next[p.zone]=id; selected=next; arrangementChanged(); root.panelSelected(id) }
 +        function togglePanel(id) { const p=panels.find(p => p.panelId===id); if(p && p.phaseAllowed) { if(p.opened && !p.selected) selectPanel(id); else p.opened=!p.opened; if(p.opened) selectPanel(id); arrangementChanged() } }
-@@ -604 +913,10 @@
+@@ -604 +991,10 @@
 -        readonly property var homeCards: ({left:"project",bottom:"checks",right:"properties"})
 +        function cardsAtEdge(zone) {
 +            const r = revision
@@ -9477,12 +10461,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            const last = (collapsedEdges[zone] || []).map(id => closed.find(p => p.panelId === id)).filter(Boolean)
 +            return last.length ? last : closed
 +        }
-@@ -606,2 +924,2 @@
+@@ -606,2 +1002,2 @@
 -            const here=panels.filter(p=>p.opened && p.phaseAllowed && !p.floating && p.zone===zone)
 -            if(here.length) { collapsedEdges[zone]=here.map(p=>p.panelId); here.forEach(p=>p.opened=false) }
 +            const here = cardsAtEdge(zone)
 +            if (here.length) { collapsedEdges[zone] = here.map(p => p.panelId); here.forEach(p => p.opened = false) }
-@@ -609,5 +927,3 @@
+@@ -609,5 +1005,3 @@
 -                // hidden by this button and not opened elsewhere since; when none is left, the side's own card
 -                let back=(collapsedEdges[zone] || []).map(id=>panels.find(p=>p.panelId===id)).filter(p=>p && !p.opened)
 -                if(!back.length) back=panels.filter(p=>p.panelId===homeCards[zone])
@@ -9491,7 +10475,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                const back = closedAtEdge(zone)
 +                back.forEach(p => p.opened = true)
 +                if (back.length === 1) selectPanel(back[0].panelId)
-@@ -624,5 +940,2 @@
+@@ -624,5 +1018,2 @@
 -            const r=revision, shown=panels.filter(p=>p.opened && p.phaseAllowed && !p.floating && p.zone===zone)
 -            if(shown.length) return {shown:true,titles:shown.map(p=>p.title)}
 -            let back=(collapsedEdges[zone] || []).map(id=>panels.find(p=>p.panelId===id)).filter(p=>p && !p.opened)
@@ -9499,16 +10483,29 @@ Run the checks with `python -I tools/check_telaio.py`.
 -            return {shown:false,titles:back.map(p=>p.title)}
 +            const shown = cardsAtEdge(zone)
 +            return {shown: !!shown.length, titles: (shown.length ? shown : closedAtEdge(zone)).map(p => p.title)}
-@@ -632,0 +946,2 @@
+@@ -632,0 +1024,2 @@
 +            if(root.pageWorkspaces) { root.cleanScreen=false; root.shapeLayouts={}; root.shapePins={}; root.pageStates={}
 +                put(pageState(root.phase, true)); shell.layoutRestored(false); return }
-@@ -635 +950 @@
+@@ -635 +1028 @@
 -            panels.forEach(p => p.opened=true)
 +            panels.forEach(p => p.opened=shell.hasPanel(p.panelId))
-@@ -642 +957 @@
+@@ -642 +1035 @@
 -        function floatPanel(id) { const p=panels.find(p => p.panelId===id); p.floatX=p.x; p.floatY=p.y; p.floatWidth=p.width; p.floatHeight=p.height; p.zone="floating"; arrangementChanged() }
 +        function floatPanel(id) { const p=panels.find(p => p.panelId===id); p.floatX=p.x; p.floatY=p.y; p.floatWidth=p.width; p.floatHeight=p.height; unstack(id); p.zone="floating"; arrangementChanged() }
-@@ -794,21 +1109,19 @@
+@@ -653 +1046,5 @@
+-            ghostPicture.sourceItem=panel.faceItem; ghostPicture.scheduleUpdate()
++            // The lift is the card alone, as it will stand once put down: its own title over the picture of its own
++            // body (drawn even when it was a tab behind the one shown, DockPanel.selected), never the group's tabs.
++            ghost.titleShown = true; ghost.flush = panel.flush; ghost.bodyMargin = panel.bodyMargin
++            ghostPicture.sourceItem = panel.contentItem
++            ghostPicture.scheduleUpdate()
+@@ -721 +1118 @@
+-                // The outline answers at once; the dwell brings the drop zone and the room made by the others.
++                // The outline answers at once. After the dwell it shows the projected slot.
+@@ -736 +1133 @@
+-            const p=panels.find(p => p.panelId===draggedPanel), target=hint.shown ? pendingTarget : dragTarget || pendingTarget
++            const p=panels.find(p => p.panelId===draggedPanel), target=pendingTarget || dragTarget
+@@ -794,21 +1191,22 @@
 -        DockPanel { id: project; objectName: "leftPanel"; panelId: "project"; zone: "left"; title: L.project; workspace: root.workspaceItem
 -            phaseAllowed: root.phase==="model" || root.phase==="plant"
 -            phaseLeaving: root.leavingPhase!=="" && !!workspace.phaseCards.project && !phaseAllowed
@@ -9539,7 +10536,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        DockPanel { id: checks; objectName: "checksPanel"; panelId: "checks"; zone: "bottom"; title: shell.panelTitle("checks"); workspace: root.workspaceItem
 +            opened: shell.hasPanel("checks")
 +            panelSource: shell.panelSource("checks") }
-+        Repeater { id: hostPanels; onItemAdded: (index, item) => item.phaseAllowed=root.onPage(item.panelId, root.phase); model: controller.panels.filter(p=>!["project","properties","checks"].includes(p.id))
++        Repeater { id: hostPanels; onItemAdded: (index, item) => item.phaseAllowed=root.onPage(item.panelId, root.phase)
++            // The definitions are fixed. controller.changed also fires on every page
++            // switch and restore and must not recreate delegates with their home zones.
++            Component.onCompleted: model = controller.panels.filter(p=>!["project","properties","checks"].includes(p.id))
 +            DockPanel { required property var modelData
 +                objectName: "panel_"+modelData.id; panelId: modelData.id; title: modelData.title || ""
 +                zone: modelData.zone || "right"; workspace: root.workspaceItem
@@ -9549,7 +10549,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            }
 +        }
 +        M.Surface {
-@@ -821,44 +1134,37 @@
+@@ -821,44 +1219,37 @@
 -            radius: Theme.radius.CARD; color: Theme.colors.panel; border.color: Theme.colors.line; clip: true
 -            Loader {
 -                id: viewsTop
@@ -9609,7 +10609,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    // a page not in view keeps its size (a drag, the workspace of another page); the page in view follows
 +                    // the centre, unless held during a drag or while its workspace is put (settledPhase)
 +                    readonly property real pad: modelData.framed && !modelData.flush ? Theme.layout.PAD : 0
-+                    readonly property bool follows: shown && root.settledPhase===modelData.id && !(workspace.resizing && workspace.holdContent)
++                    readonly property bool follows: shown && root.settledPhase===modelData.id && !workspace.draggedPanel && !(workspace.resizing && workspace.holdContent)
 +                    property real heldWidth: 0; property real heldHeight: 0
 +                    x: pad; y: pad
 +                    width: follows ? parent.width-2*pad : heldWidth
@@ -9631,33 +10631,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                        const area = workspace.preparationArea(modelData.id)
 +                        heldWidth = area.width - 2 * pad
 +                        heldHeight = area.height - 2 * pad
-@@ -865,0 +1172,25 @@
-+                    function inspectPreparation() {
-+                        const warmup = pagePreloader.item
-+                        if (warmup?.loading === phaseLoader) warmup.inspectLater.ask()
-+                    }
-+                    onContentReadyChanged: if (contentReady) inspectPreparation()
-+                    onStatusChanged: if (status === Loader.Error) inspectPreparation()
-+                    M.PhaseFade {
-+                        current: phaseLoader.shown
-+                        leaving: root.leavingPhase === modelData.id
-+                        // Let visibility-dependent layouts (split cards, tables) settle
-+                        // without painting or accepting input on the hidden page.
-+                        retained: phaseLoader.budgetedPreparation && phaseLoader.contentReady && modelData.id === root.preloadFirst
-+                    }
-+                    // A visit may precede the next idle turn. Drop the invalid
-+                    // incubation before the foreground loader can promote it.
-+                    shown: root.phase === modelData.id
-+                        && !(pagePreloader.item?.loading === phaseLoader && pagePreloader.item.restartPending)
-+                    onShownChanged: if(shown) { visited=true; if(item) item.forceActiveFocus() }
-+                    onLoaded: if(shown && item) item.forceActiveFocus()
-+                    // On the first visit use the normal foreground loading policy. Keeping
-+                    // a visited page alive must not depend on a hidden preload's lifetime.
-+                    budgetedPreparation: !visited && pagePreloader.item?.loading === phaseLoader && pagePreloader.item.creating
-+                    wanted: visited || shown || preloaded || budgetedPreparation
-+                    source: preloadComponent ? "" : modelData.source
-+                    sourceComponent: preloadComponent
-@@ -867,55 +1198 @@
+@@ -866,14 +1257,3 @@
+-                }
 -                Rectangle {
 -                    objectName: "view3dHost"; visible: root.viewMode!=="plan" && (root.viewsArrangement!=="one" || root.viewMode==="3d")
 -                    T.SplitView.preferredWidth: Math.round(views.width*0.45); T.SplitView.minimumWidth: Theme.size.PANEL_MIN
@@ -9671,7 +10646,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                        M.Icon { anchors.horizontalCenter: parent.horizontalCenter; iconName: "3d"; width: Theme.icon.TILE; height: width }
 -                        M.CopyLabel { text: L.view3d; textStyle: "title"; anchors.horizontalCenter: parent.horizontalCenter }
 -                        M.CopyLabel { text: L.placeholder; textStyle: "description" }
--                    }
++                    function inspectPreparation() {
++                        const warmup = pagePreloader.item
++                        if (warmup?.loading === phaseLoader) warmup.inspectLater.ask()
+@@ -881,41 +1261,23 @@
 -                    M.ToolButton { visible: !root.view3dSource.toString(); x: Theme.space.M; y: Theme.space.M; iconName: "both"; mode: "icons"; tip: L.both; onClicked: root.viewMode="both" }
 -                }
 -            }
@@ -9713,17 +10691,52 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                M.PhaseFade { current: root.phase==="production" && !root.partSources.production; leaving: root.leavingPhase==="production" && !root.partSources.production } }
 -            M.CopyLabel { anchors.centerIn: parent; text: L.placeholder; textStyle: "description"
 -                visible: !["model","plant","production"].includes(root.phase) && !root.partSources[root.phase] }
++                    onContentReadyChanged: if (contentReady) inspectPreparation()
++                    onStatusChanged: if (status === Loader.Error) inspectPreparation()
++                    M.PhaseFade {
++                        current: phaseLoader.shown
++                        leaving: root.leavingPhase === modelData.id
++                        // Let visibility-dependent layouts (split cards, tables) settle
++                        // without painting or accepting input on the hidden page.
++                        retained: phaseLoader.budgetedPreparation && phaseLoader.contentReady && modelData.id === root.preloadFirst
++                    }
++                    // A visit may precede the next idle turn. Drop the invalid
++                    // incubation before the foreground loader can promote it.
++                    shown: root.phase === modelData.id
++                        && !(pagePreloader.item?.loading === phaseLoader && pagePreloader.item.restartPending)
++                    onShownChanged: if(shown) { visited=true; if(item) item.forceActiveFocus() }
++                    onLoaded: if(shown && item) item.forceActiveFocus()
++                    // On the first visit use the normal foreground loading policy. Keeping
++                    // a visited page alive must not depend on a hidden preload's lifetime.
++                    budgetedPreparation: !visited && pagePreloader.item?.loading === phaseLoader && pagePreloader.item.creating
++                    wanted: visited || shown || preloaded || budgetedPreparation
++                    source: preloadComponent ? "" : modelData.source
++                    sourceComponent: preloadComponent
++                }
 +            }
-@@ -925,0 +1203 @@
+@@ -925,0 +1288 @@
 +                id: handle
-@@ -930 +1208 @@
+@@ -930 +1293 @@
 -                x: vertical ? 0 : modelData==="left" ? workspace.slot("left").width : workspace.slot("right").x-Theme.layout.GAP
 +                x: vertical ? workspace.slot("bottom").x : modelData==="left" ? workspace.slot("left").width : workspace.slot("right").x-Theme.layout.GAP
-@@ -939,2 +1217,25 @@
+@@ -939,2 +1302,39 @@
 -                onPressed: mouse => { workspace.settling=false; start=mapToItem(workspace,mouse.x,mouse.y)
 -                    extent=modelData==="left" ? workspace.leftExtent : modelData==="right" ? workspace.rightExtent : workspace.bottomExtent }
-+                onCanceled: { workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
-+                onPressed: mouse => { workspace.settling=false; workspace.resizing=true; workspace.resizeCursor=cursorShape
++                readonly property bool split: vertical && root.splitPages.includes(root.phase)
++                activeFocusOnTab: split
++                Accessible.role: Accessible.Separator
++                Keys.onUpPressed: if (split) workspace.keepSplit(shown() + Theme.space.XL)
++                Keys.onLeftPressed: if (split) workspace.keepSplit(shown() + Theme.space.XL)
++                Keys.onDownPressed: if (split) workspace.keepSplit(shown() - Theme.space.XL)
++                Keys.onRightPressed: if (split) workspace.keepSplit(shown() - Theme.space.XL)
++                onDoubleClicked: if (split) { workspace.resizingBottom=false; workspace.keepSplit(workspace.splitRoom / 2) }
++                onCanceled: { workspace.resizingBottom=false; workspace.resizing=false }
++                onPressed: mouse => { workspace.settling=false; workspace.resizing=true
++                    if (split) {
++                        forceActiveFocus(Qt.MouseFocusReason)
++                        workspace.bottomExtent=shown()
++                        workspace.resizingBottom=true
++                    }
 +                    start=mapToItem(workspace,mouse.x,mouse.y)
 +                    extent=shown() }
 +                // The size shown, not the one asked: past a limit the extent keeps what the pointer asked, and the next
@@ -9745,40 +10758,48 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    workspace.stepped()
 +                    if(modelData==="left") workspace.leftExtent=Math.max(Theme.size.PANEL_MIN,extent+at.x-start.x)
 +                    else if(modelData==="right") workspace.rightExtent=Math.max(root.panelMinimum,extent-at.x+start.x)
-+                    else workspace.bottomExtent=Math.max(Theme.size.PANEL_MIN,extent-at.y+start.y)
++                    else workspace.bottomExtent=Math.max(split ? workspace.splitMinimum : Theme.size.PANEL_MIN,extent-at.y+start.y)
 +                }
-@@ -943,4 +1244,2 @@
++                onPressedChanged: dragGrip.track(this, pressed)
+@@ -943,4 +1343,10 @@
 -                    const p=mapToItem(workspace,mouse.x,mouse.y)
 -                    if(modelData==="left") workspace.leftExtent=Math.max(Theme.size.PANEL_MIN,extent+p.x-start.x)
 -                    else if(modelData==="right") workspace.rightExtent=Math.max(root.panelMinimum,extent-p.x+start.x)
 -                    else workspace.bottomExtent=Math.max(Theme.size.PANEL_MIN,extent-p.y+start.y)
 +                    at=mapToItem(workspace,mouse.x,mouse.y)
 +                    stepLater.ask()
-@@ -947,0 +1247 @@
-+                onReleased: { apply(true); settle(); workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
-@@ -950,0 +1251,10 @@
-+        }
-+        // Daniel 21/11/2026 (a recording of Quotario: the pointer showed the sign of moving a card, or of a text, while
-+        // a border was dragged): Qt Quick takes the pointer's sign from the item under it, and at every move the pointer
-+        // is past the thin handle until the border reaches it a frame later, or past a limit where the border stops. So,
-+        // for the whole gesture, a cover over the workspace with the resizing sign; it takes no button.
-+        MouseArea {
-+            // over the whole window, the bar at the foot too
-+            objectName: "resizeCursorCover"; parent: Window.contentItem; anchors.fill: parent; z: 1000
-+            visible: workspace.resizing && workspace.resizeCursor !== Qt.ArrowCursor
-+            acceptedButtons: Qt.NoButton; cursorShape: workspace.resizeCursor
-@@ -969 +1279 @@
++                }
++                onReleased: mouse => {
++                    at=mapToItem(workspace,mouse.x,mouse.y)
++                    apply(true)
++                    settle()
++                    if (workspace.resizingBottom) workspace.keepSplit(shown())
++                    workspace.resizingBottom=false
++                    workspace.resizing=false
+@@ -969 +1375 @@
 -            M.CopyLabel { id: hintText; anchors.centerIn: parent; text: L.altTabs; textStyle: "secondary"; color: Theme.colors.text2 }
 +            M.CopyLabel { id: hintText; anchors.centerIn: parent; text: shell.words.altTabs; textStyle: "secondary"; color: Theme.colors.text2 }
-@@ -1020 +1330,3 @@
+@@ -976 +1382 @@
+-            // The promise stands at its exact final rectangle; only the surrounding cards animate.
++            // The preview stands at its exact final rectangle even before the split.
+@@ -995 +1401 @@
+-                    fillColor: Theme.colors.hover
++                    fillColor: dropZone.target?.anchor ? Qt.tint(Theme.colors.panel, Theme.colors.hover) : Theme.colors.hover
+@@ -1020 +1426,4 @@
 -                onPressed: mouse => { workspace.settling=false; const p=mapToItem(workspace,mouse.x,mouse.y); start=across ? p.x : p.y; a=workspace.weights[modelData.first] || 1; b=workspace.weights[modelData.second] || 1 }
-+                onReleased: { workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
-+                onCanceled: { workspace.resizing=false; workspace.resizeCursor=Qt.ArrowCursor }
-+                onPressed: mouse => { workspace.settling=false; workspace.resizing=true; workspace.resizeCursor=cursorShape; const p=mapToItem(workspace,mouse.x,mouse.y); start=across ? p.x : p.y; a=workspace.weights[modelData.first] || 1; b=workspace.weights[modelData.second] || 1 }
-@@ -1052 +1364 @@
++                onReleased: { workspace.resizing=false }
++                onCanceled: { workspace.resizing=false }
++                onPressed: mouse => { workspace.settling=false; workspace.resizing=true; const p=mapToItem(workspace,mouse.x,mouse.y); start=across ? p.x : p.y; a=workspace.weights[modelData.first] || 1; b=workspace.weights[modelData.second] || 1 }
++                onPressedChanged: dragGrip.track(this, pressed)
+@@ -1034,0 +1444,4 @@
++                visible: sourceItem !== null
++                // the body's picture where the lift's own body stands, under its title
++                x: ghost.contentItem ? ghost.contentItem.x : 0
++                y: ghost.contentItem ? ghost.contentItem.y : 0
+@@ -1052 +1465 @@
 -    footer: RowLayout {
 +    footer: StatusBar {
-@@ -1056,110 +1368,18 @@
+@@ -1056,110 +1469,18 @@
 -        // R645 (Daniel 15/11/2026: «il testo e i simboli fuori scheda vorrei che avessero margine sopra quanto ne hanno
 -        // sotto»): a control's height and Theme.space.XS above and under it, and no gap over it (the cards end at its
 -        // top): its signs 10 from the cards and 10 from the window's foot (until R645 19 and 10)
@@ -9907,7 +10928,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                onTriggered: workspace.togglePanel(modelData.panelId) } }
 +    }
 +    Connections { target: controller; function onClosed() { root.hide() } }
-@@ -1195,6 +1414,0 @@
+@@ -1195,6 +1515,0 @@
 -    MouseArea {
 -        id: helpPicker; parent: T.Overlay.overlay; anchors.fill: parent; z: Theme.stack.PICKER
 -        visible: false; cursorShape: Qt.WhatsThisCursor
@@ -10000,23 +11021,26 @@ Run the checks with `python -I tools/check_telaio.py`.
 @@ -43 +54 @@
 -        return themeTokens.tooltipLayout(text)
 +        return _casa_tokens.tooltipLayout(text, width, height, heading)
-@@ -65 +76 @@
+@@ -63,4 +74 @@
+-    function glyphAxis(text, size, weight) {
+-        const currentRevision = root.revision
 -        return themeTokens.glyphAxis(text, size, weight)
-+        return _casa_tokens.glyphAxis(text, size, weight)
-@@ -66,0 +78 @@
+-    }
 +
-@@ -69 +81 @@
+@@ -69 +77 @@
 -        return themeTokens.textBlockInk(text, width, style || "body", condensed || false)
 +        return _casa_tokens.textBlockInk(text, width, style || "body", condensed || false)
-@@ -71 +82,0 @@
+@@ -71 +78,0 @@
 -
-@@ -75 +86 @@
+@@ -75 +82 @@
 -        return themeTokens.measureText(text, style || "body", condensed || false)
 +        return _casa_tokens.measureText(text, style || "body", condensed || false)
 ```
 
 <!-- Controls/DataSheet.qml -->
 ### Controls/DataSheet.qml
+
+Le righe condividono la colonna del valore, con i numeri a destra e il testo a capo.
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/ScrollPage.qml
@@ -10043,13 +11067,13 @@ Run the checks with `python -I tools/check_telaio.py`.
 +//    from both. The group's title starts on the same line as the names (TITLE_X), Theme.space.M over its tile.
 +//  - The columns are balanced: the groups keep their order and the second column starts where the two come nearest
 +//    in height, so that two tiles of different heights side by side leave no hole at the foot of one.
-+//  - A row: the name at the left, the value at the right end of the same line; a value that does not fit beside its
-+//    name, and every "long" one, goes under the name, from the left, wrapping.
++//  - A row: names and values in fixed columns, numbers flush right. Only very narrow rows stack the
++//    value below the name. Long values wrap in their column.
 +//  - Every value can be selected and copied (ReadableText, Tab reaches it); the reader hears «name: value».
 +//  - `compact`: the form of a low tile or a narrow panel (docs/27, rule 11): one column, no group titles, no page
 +//    margins; `rows` alone ([{label, value, kind}]) is the same as one group without a title.
 +ScrollPage {
-@@ -13,64 +23,183 @@
+@@ -13,64 +23,187 @@
 -    default property alias content: page.data
 -    property real leftMargin: Theme.space.M
 -    property real rightMargin: 0
@@ -10226,13 +11250,13 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        }
 +    }
 +
-+    // A row: the name at the left, the value at the right end of the line, or under the name from the left
++    // The value column is shared with forms.
 +    component DataRow: Item {
 +        id: entry
 +        property var row: ({})
 +        property Item sheet
-+        readonly property real nameNatural: Math.ceil(Theme.measureText(row.label || "", "description").width) + Theme.space.XXS
-+        readonly property bool stacked: row.kind === "long" || nameNatural + sheet.gap + shown.naturalWidth > width
++        readonly property real labelWidth: ControlMetrics.labelColumn(width)
++        readonly property bool stacked: width - labelWidth - sheet.gap < 3 * Theme.size.CONTROL
 +        objectName: "dataRow"
 +        implicitHeight: stacked ? name.height + Theme.space.XXS + shown.height : Math.max(name.height, shown.height)
 +        height: implicitHeight
@@ -10243,7 +11267,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            objectName: "dataName"
 +            text: entry.row.label || ""
 +            textStyle: "description"; color: Theme.colors.text2
-+            width: entry.stacked ? entry.width : Math.min(entry.nameNatural, Math.max(0, entry.width - entry.sheet.gap - shown.naturalWidth))
++            width: entry.stacked ? entry.width : entry.labelWidth
 +            wrapMode: Text.Wrap
 +            // the value says the name too («name: value»): the reader does not hear it twice
 +            Accessible.ignored: true
@@ -10255,12 +11279,13 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            readonly property string kind: entry.row.kind || "text"
 +            readonly property bool empty: given === undefined || given === null || given === ""
 +            readonly property bool flag: kind === "bool" && !empty
-+            readonly property bool figures: ["number", "percent", "money", "date"].indexOf(kind) >= 0
++            readonly property bool numeric: !empty && ControlMetrics.numericKind(kind)
++            readonly property bool figures: numeric || kind === "date"
 +            readonly property string text: empty ? entry.sheet.emptyText : flag ? (given ? entry.sheet.yesText : entry.sheet.noText) : String(given)
 +            readonly property bool quiet: empty || (flag && !given)
 +            readonly property real markRoom: flag ? Theme.icon.CONTROL + Theme.space.XS : 0
 +            readonly property real naturalWidth: markRoom + Math.ceil(Theme.measureText(text, "body").width) + Theme.space.XXS
-+            readonly property real start: entry.stacked || entry.sheet.embedded ? 0 : Math.max(0, width - naturalWidth)
++            readonly property real start: numeric ? Math.max(0, width - naturalWidth) : 0
 +            objectName: "dataValue"
 +            x: entry.stacked ? 0 : name.width + entry.sheet.gap
 +            y: entry.stacked ? name.height + Theme.space.XXS : 0
@@ -10275,10 +11300,13 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                width: Theme.icon.CONTROL; height: width; dimDisabled: false
 +                color: shown.quiet ? Theme.colors.muted : Theme.colors.icon_ink     // the soft stroke, docs/30-icone.md
 +            }
++            HoverHandler { id: valueHover }
++            ToolTip { visible: valueHover.hovered && !!entry.row.tip; text: entry.row.tip || "" }
 +            ReadableText {
 +                id: words
 +                objectName: "dataWords"
-+                x: shown.start + shown.markRoom
++                x: shown.markRoom
++                horizontalAlignment: shown.numeric ? TextEdit.AlignRight : TextEdit.AlignLeft
 +                width: Math.max(0, shown.width - x)
 +                text: shown.text
 +                color: shown.quiet ? Theme.colors.muted : Theme.colors.text
@@ -10301,6 +11329,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 
 <!-- Controls/SummaryFigures.qml -->
 ### Controls/SummaryFigures.qml
+
+18/12/2026. Se il precarico si interrompe, la colonna e il valore possono sparire prima del riquadro. Durante lo smontaggio il riquadro senza contenuto non contribuisce all'altezza della riga e l'unità si sgancia dalla linea di base del valore.
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/InfoGroup.qml
@@ -10421,7 +11451,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +            required property int index
 +            readonly property int column: index % root.columns
 +            readonly property int line: Math.floor(index / root.columns)
-+            implicitHeight: words.implicitHeight + 2 * root.padY
++            implicitHeight: words ? words.implicitHeight + 2 * root.padY : 0
 +            objectName: "summaryFigure" + index
 +            x: column * (root.part + root.gap); y: line * (root.partHeight + root.gap)
 +            width: root.part; height: root.partHeight
@@ -10464,7 +11494,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                        font.features: ({"tnum": 1})
 +                    }
 +                    Label {
-+                        x: figure.width + Theme.space.XS; anchors.baseline: figure.baseline
++                        x: figure.width + Theme.space.XS; anchors.baseline: figure?.baseline
 +                        text: slot.modelData.unit || ""; textStyle: "body"
 +                    }
 +                }
@@ -11272,8 +12302,24 @@ Run the checks with `python -I tools/check_telaio.py`.
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Icon.qml
 +++ Controls/Icon.qml
-@@ -13 +13,9 @@
+@@ -6,0 +7,2 @@
++    // Rotate the ink after snapping its unrotated box on the scene axes.
++    property real imageRotation: 0
+@@ -13 +15,22 @@
 -    property color color: enabled ? Theme.colors.text : Theme.disabledText
++    // Use the raster ink for an icon centred in a button, disc or pill.
++    property bool centerInFace: false
++    property bool centerInk: centerInFace || badgeText !== ""
++    property string badgeText: ""
++    property font badgeFont
++    property bool tabularBadge: false
++    readonly property string drawingName: badgeText === "" ? name : "badge:" +
++        encodeURIComponent(encodeURIComponent(JSON.stringify([badgeText, badgeFont.family,
++            badgeFont.pixelSize * dpr, badgeFont.weight, tabularBadge])))
++    // Qt anchors round the centre of an odd-sized parent in logical pixels.
++    // Keep that centre exact until the image is positioned in device pixels.
++    x: centerInFace ? (parent.width - width) / 2 : 0
++    y: centerInFace ? (parent.height - height) / 2 : 0
 +    property color color: enabled ? Theme.colors.icon_ink : Theme.disabledText
 +    // the second layer of the Phosphor Duotone drawing (docs/30-icone.md): the theme's one colour; the stroke's own at
 +    // 20 %, as Phosphor draws it, when the icon is off or stands on the accent
@@ -11283,32 +12329,36 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    readonly property string weight: dpr >= Theme.icon.LIGHT_MIN_DPR
 +        && (Theme.icon.STROKE === "light" || (Theme.icon.STROKE === "auto" && root.width >= Theme.icon.LIGHT_FROM))
 +        ? "light" : "regular"
-@@ -16 +24,5 @@
+@@ -16 +39,5 @@
 -    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
 +    // Wayland can give the window a fractional DPR independently of the screen.
 +    readonly property real dpr: Window.window && Window.window.devicePixelRatio > 0
 +        ? Window.window.devicePixelRatio : 1
 +    readonly property int pixelWidth: Math.round(width * dpr)
 +    readonly property int pixelHeight: Math.round(height * dpr)
-@@ -24,4 +36,3 @@
+@@ -20 +47 @@
+-        for (let node = root; node; node = node.parent) { node.x; node.y }
++        for (let node = root; node; node = node.parent) { node.x; node.y; node.rotation; node.scale }
+@@ -24,4 +51,3 @@
 -        // sourceSize is an integer logical QSize. Match its rounded device size,
 -        // then place that raster on device pixels, even in fractional layouts.
 -        width: Math.round(Math.round(root.width) * root.dpr) / root.dpr
 -        height: Math.round(Math.round(root.height) * root.dpr) / root.dpr
 +        // Use the physical size in the URL to avoid rounding a logical QSize first.
-+        width: root.pixelWidth / root.dpr
-+        height: root.pixelHeight / root.dpr
-@@ -30 +41,2 @@
++        width: (root.centerInk ? sourceSize.width : root.pixelWidth) / root.dpr
++        height: (root.centerInk ? sourceSize.height : root.pixelHeight) / root.dpr
+@@ -30 +56,2 @@
 -        source: root.name ? "image://casa/" + root.name + "/" + encodeURIComponent(root.color.toString())
-+        source: root.name && root.pixelWidth > 0 && root.pixelHeight > 0
-+                ? "image://casa/" + root.name + "/" + encodeURIComponent(root.color.toString())
-@@ -32,3 +44,2 @@
++        source: root.drawingName && root.pixelWidth > 0 && root.pixelHeight > 0
++                ? "image://casa/" + root.drawingName + "/" + encodeURIComponent(root.color.toString())
+@@ -32,3 +59,3 @@
 -                + (root.variant ? "/" + root.variant : "") : ""
 -        // Image applies the window DPR before asking the provider for pixels.
 -        sourceSize: Qt.size(Math.round(root.width), Math.round(root.height))
-+                + "/" + root.variant + "/" + encodeURIComponent(root.duo.toString()) + "/" + root.weight
++                + "/" + (root.centerInk ? "ink" : root.variant) + "/" + encodeURIComponent(root.duo.toString()) + "/" + root.weight
 +                + "/" + root.pixelWidth + "x" + root.pixelHeight : ""
-@@ -36 +46,0 @@
++        rotation: root.imageRotation
+@@ -36 +62,0 @@
 -        fillMode: Image.PreserveAspectFit
 ```
 
@@ -11365,12 +12415,14 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // the baseline of its word, for a layout that sets texts and buttons on one line (Qt.AlignBaseline); a face of
 +    // its own gives its own contentItem.baselineOffset
 +    baselineOffset: contentItem ? contentItem.y + contentItem.baselineOffset : 0
-@@ -62,0 +94 @@
-+        baselineOffset: children[0].y + children[0].children[1].y + children[0].children[1].baselineOffset
-@@ -63,0 +96 @@
-+            // the icon in the kit's soft stroke (Icon's own colour, docs/30-icone.md), greyed while its job runs (R731)
-@@ -65 +98 @@
+@@ -63,3 +94,5 @@
+-        Row { anchors.centerIn: parent; spacing: Theme.space.S
+-            Icon { visible: root.iconName !== ""; name: root.iconName; anchors.verticalCenter: parent.verticalCenter
 -                color: root.enabled ? Theme.colors.text : Theme.disabledText }
++        baselineOffset: children[0].y + children[0].children[1].y + children[0].children[1].baselineOffset
++        Row { x: (parent.width - width) / 2; y: (parent.height - height) / 2; spacing: Theme.space.S
++            // the icon in the kit's soft stroke (Icon's own colour, docs/30-icone.md), greyed while its job runs (R731)
++            Icon { visible: root.iconName !== ""; name: root.iconName; centerInk: true; anchors.verticalCenter: parent.verticalCenter
 +                color: root.enabled && !root.busy ? Theme.colors.icon_ink : Theme.disabledText }
 @@ -68,0 +102,4 @@
 +        // made only while the job runs (R598: most buttons never have one)
@@ -11402,6 +12454,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/MenuItem.qml -->
 ### Controls/MenuItem.qml
 
+18/12/2026. La freccia del sottomenu e il suggerimento si costruiscono solo per una voce che li ha.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/MenuItem.qml
 +++ Controls/MenuItem.qml
@@ -11416,6 +12470,38 @@ Run the checks with `python -I tools/check_telaio.py`.
 @@ -76 +80 @@
 -            color: root.heading ? Theme.colors.muted : root.ink; height: parent.height; elide: Text.ElideRight }
 +            color: root.heading ? Theme.colors.muted : root.ink; height: parent.height; elide: root.textElide }
+@@ -79,2 +83,4 @@
+-    // R592: a submenu opens a list of choices: the full arrow (M.Arrow); R662: as wide as its ink, at the right padding
+-    arrow: Arrow { objectName: "menuArrow"; visible: root.hasArrow; direction: "right"
++    // R592: a submenu opens a list of choices: the full arrow (M.Arrow); R662: as wide as its ink, at the right padding.
++    // Made only for an entry with a submenu, as the tooltip below only for an entry with a tip: a tree draws its rows with
++    // this entry, and every hidden arrow and tooltip of a row was built at each opening (Daniel 18/12/2026, fluidity)
++    arrow: Loader { active: root.hasArrow; visible: active
+@@ -82 +88,2 @@
+-        y: Math.round((root.height-height)/2); active: root.highlighted || root.hovered }
++        y: Math.round((root.height-height)/2)
++        sourceComponent: Arrow { objectName: "menuArrow"; direction: "right"; active: root.highlighted || root.hovered } }
+@@ -90,8 +97,12 @@
+-    ToolTip { id: tipBox; parent: root; text: root.tip; visible: root.hovered && text !== ""
+-        readonly property Item frame: root.menu && root.menu.background ? root.menu.background : null
+-        // asked again when it shows and when the entry is laid out (the list places its entries after making them)
+-        readonly property point beside: frame && (visible || root.x + root.y + frame.height >= 0)
+-            ? ControlMetrics.besideMenu(root.mapFromItem(frame, 0, 0), frame.width, implicitWidth, implicitHeight,
+-                                        ControlMetrics.roomOf(root, false)) : spot
+-        x: beside.x
+-        y: beside.y }
++    Loader { active: root.tip !== ""
++        sourceComponent: Item {
++            ToolTip { parent: root; text: root.tip; visible: root.hovered && text !== ""
++                readonly property Item frame: root.menu && root.menu.background ? root.menu.background : null
++                // asked again when it shows and when the entry is laid out (the list places its entries after making them)
++                readonly property point beside: frame && (visible || root.x + root.y + frame.height >= 0)
++                    ? ControlMetrics.besideMenu(root.mapFromItem(frame, 0, 0), frame.width, implicitWidth, implicitHeight,
++                                                ControlMetrics.roomOf(root, false)) : spot
++                x: beside.x
++                y: beside.y }
++        }
++    }
 ```
 
 <!-- Controls/ToolButton.qml -->
@@ -11433,6 +12519,9 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    topPadding: compact ? 0 : Theme.space.XXS
 +    bottomPadding: topPadding
 +    focusPolicy: compact ? Qt.StrongFocus : Qt.NoFocus
+@@ -16 +17 @@
+-        Icon { id: symbol; name: root.iconName; width: root.compact ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
++        Icon { id: symbol; name: root.iconName; centerInk: root.compact || root.mode === "icons"; width: root.compact ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
 @@ -18,3 +19,3 @@
 -            x: !root.compact && root.mode === "beside" ? 2 : Math.floor((parent.width-width)/2)
 -            y: !root.compact && root.mode === "under" ? 2 : Math.floor((parent.height-height)/2)
@@ -11630,25 +12719,28 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/Tabs.qml -->
 ### Controls/Tabs.qml
 
+18/12/2026. Nella testata di una scheda le linguette sono alte un comando e larghe quanto la barra.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Tabs.qml
 +++ Controls/Tabs.qml
 @@ -1,0 +2 @@
 +import QtQuick.Layouts
-@@ -3,0 +5,5 @@
+@@ -3,0 +5,6 @@
 +    readonly property bool inCardHead: parent?.cardHead === true
-+    x: inCardHead ? Math.round((parent.width - width) / 2) : 0
-+    width: inCardHead ? Math.min(implicitWidth, parent.width) : implicitWidth
++    // in a card's head the tabs are a thing of a title bar (Daniel 18/12/2026, ControlMetrics.headBar): a control high,
++    // as Segments, from the bar's first box to its last
++    width: inCardHead ? parent.width : implicitWidth
 +    Layout.alignment: Qt.AlignHCenter
 +    Layout.maximumWidth: parent ? parent.width : implicitWidth
-@@ -6,6 +12 @@
+@@ -6,6 +13 @@
 -    padding: Theme.space.XS
 -    leftPadding: Theme.space.XXS
 -    rightPadding: Theme.space.XXS
 -    implicitHeight: Theme.size.CHIP + 2*Theme.space.XS
 -    background: Rectangle { y: Theme.space.XXS; height: parent.height-2*y
 -        radius: Theme.radius.CONTROL; color: Theme.colors.field }
-+    padding: ControlMetrics.inset
++    padding: inCardHead ? Theme.space.XXS : ControlMetrics.inset
 ```
 
 <!-- Dialogs/FormFields.qml -->
@@ -11880,6 +12972,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/GrowingField.qml -->
 ### Controls/GrowingField.qml
 
+Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). L'elemento ha il suo `ContextTap`, che apre lo stesso menu con il tasto destro; `C.ContextMenu` resta per la tastiera. Prova: `tests/casa/test_context_tap.py`.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/GrowingField.qml
 +++ Controls/GrowingField.qml
@@ -11889,12 +12983,14 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    // a turn later, each the field's own: the cursor followed once the new text is laid, and textEdited said
 +    Later { id: followLater; onTriggered: view.follow() }
 +    Later { id: editedLater; onTriggered: root.textEdited() }
-@@ -110 +114 @@
+@@ -87,0 +92 @@
++            ContextTap { onRequested: position => area.openTextMenu(position.x, position.y) }
+@@ -110 +115 @@
 -            onTextChanged: Qt.callLater(view.follow)
 +            onTextChanged: followLater.ask()
-@@ -113,0 +118 @@
+@@ -113,0 +119 @@
 +            Keys.onShortcutOverride: event => root.shortcutOverride(event)
-@@ -125 +130 @@
+@@ -125 +131 @@
 -            Connections { target: area; enabled: area.activeFocus; function onTextChanged() { Qt.callLater(root.textEdited) } }
 +            Connections { target: area; enabled: area.activeFocus; function onTextChanged() { editedLater.ask() } }
 ```
@@ -12494,13 +13590,24 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/CardLayout.qml -->
 ### Controls/CardLayout.qml
 
+18/12/2026. Barre del titolo uguali: ogni barra alta ControlMetrics.headBar, ogni cosa alta un comando e nel mezzo, headInset ai lati e headGap fra due; il titolo prende lo spazio che resta.
+
+18/12/2026. Una regola sola per le barre della scheda (ControlMetrics.headInset): la riga della testa a headInset dal bordo in alto, a sinistra e a destra e sopra la cucitura o il corpo; il titolo nel mezzo della riga, che e alta quanto la cosa piu alta che tiene; il piede uguale sotto la sua linea.
+
+La chiusura usa Button compatto. Il titolo resta fermo anche con la croce più alta del testo.
+
+Il gruppo dei comandi in linea espone la linea di base effettiva del titolo.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Card.qml
 +++ Controls/CardLayout.qml
 @@ -3 +3 @@
 -Rectangle {
 +Item {
-@@ -21,6 +21,11 @@
+@@ -19,0 +20,2 @@
++    // the title's words in the head (Shell/DockPanel.qml lays on them the grip that carries a docked card)
++    readonly property Item titleItem: titleLabel
+@@ -21,6 +23,11 @@
 -    property alias contentItem: body
 -    // The frame can animate independently from a layout prepared at its destination size.
 -    property real layoutWidth: width
@@ -12518,45 +13625,81 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property alias footRows: foot.data
 +    readonly property Item flushItem: body
 +    readonly property real seamY: seam.y
-@@ -30,4 +34,0 @@
+@@ -30,4 +36,0 @@
 -    color: bare ? "transparent" : Theme.colors.panel
 -    radius: Theme.radius.CARD
 -    border.color: Theme.colors.card_line
 -    border.width: bare ? 0 : Theme.line.HAIR
-@@ -35 +36 @@
+@@ -35 +38 @@
 -    implicitHeight: bare ? body.childrenRect.height : heading.y + heading.height + body.childrenRect.height + Theme.layout.PAD + 5
-+    implicitHeight: bare ? body.childrenRect.height : heading.y + heading.height + body.childrenRect.height + Theme.layout.PAD + ControlMetrics.titleGap
-@@ -39,3 +40,9 @@
++    implicitHeight: bare ? body.childrenRect.height : body.y + body.childrenRect.height + (flush ? (foot.shown ? foot.height + 2 * headInset + Theme.line.HAIR : 0) : _side)
+@@ -39,3 +42,20 @@
 -    // R632: a band taller than the title (the docked cards' tabs) keeps the row's middle where the title's is, so the
 -    // tabs stand as high as the Checks' own segments in their head (ChecksPage, toolsRow)
 -    Item { id: heading; parent: face; x: Theme.layout.TITLE_X; y: 9-Math.ceil(Math.max(0, height-root.titleHeight)/2); width: parent.width-2*x; z: 2
-+    // R740: with a margin of its own (a docked card) the title stands on the body's left line too
-+    readonly property real titleX: ControlMetrics.cardMargin
-+    // R755 applies to the tabs replacing the title. Commands follow the title instead.
-+    readonly property real headTop: bodyMargin >= 0 ? bodyMargin : ControlMetrics.titleLine
-+    readonly property bool separateTools: bodyMargin >= 0 && titleShown && toolsRow.implicitHeight > titleHeight + 2 * (ControlMetrics.titleLine - Theme.line.HAIR)
++    // the bars' margin at the left too (ControlMetrics.headInset)
++    readonly property real titleX: headInset
++    // The title bar (Daniel 18/12/2026: «le barre del titolo, qualsiasi elemento contengano, che sia testo, dei tasti,
++    // linguette, ecc, devono avere le stesse dimensioni, e da tutti gli elementi ci devono essere gli stessi spazi»):
++    // every bar is ControlMetrics.headBar high, a control's height with headInset above and under it. Every thing in it
++    // is a control high and in its middle (the title's words in the middle of their box, the tabs, the preview's tools,
++    // the «?», the cross: their boxes, the hover's ground included), the first and the last headInset from the sides,
++    // ControlMetrics.headGap between two. The title or a group's tabs take the room the others leave. The rows under
++    // the bar (a subtitle, a job, a band of the user's own) stand headInset under it.
++    readonly property real headInset: ControlMetrics.headInset
++    readonly property real headTop: headInset
++    readonly property real headGap: ControlMetrics.headGap
++    readonly property real controlHeight: Theme.size.CONTROL
++    readonly property bool separateTools: bodyMargin >= 0 && titleShown && toolsRow.implicitHeight > controlHeight
 +    readonly property real toolWidth: separateTools ? 0 : toolsRow.implicitWidth
-+    readonly property real _titlePad: separateTools ? 0 : Math.max(0, Math.ceil((toolsRow.implicitHeight - titleHeight) / 2))
++    // what stands right of the title or the tabs, each with the gap before it
++    readonly property real _trail: (toolWidth > 0 ? toolWidth + headGap : 0) + (help.visible ? help.width + headGap : 0)
++                                   + (closable ? close.width + headGap : 0)
 +    Item { id: heading; parent: root; x: root.titleX; width: parent.width-2*x; z: 2
-+        y: root.headTop - (root.titleShown ? root._titlePad : 0)
-@@ -43,2 +50,2 @@
++        y: root.headTop
+@@ -43,5 +63,21 @@
 -        height: !root.bare && (root.title || root.closable || extras.children.length > 1) ? Math.max(root.titleHeight, extras.implicitHeight) : 0
 -        Flow { id: extras; width: Math.max(0, parent.width-(root.closable ? close.width+Theme.space.S-4 : 0)
-+        height: !root.bare && (root.title || root.closable || extras.children.length > 1 || toolsRow.implicitWidth > 0) ? Math.max(root.titleHeight, extras.implicitHeight, root.separateTools ? 0 : toolsRow.implicitHeight, root.closable ? close.height : 0) : 0
-+        Flow { id: extras; anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width-(root.toolWidth > 0 ? root.toolWidth + Theme.space.S : 0)-(root.closable ? close.width+Theme.space.S : 0)
-@@ -47 +54,7 @@
+-                                           -(help.visible ? help.width+Theme.space.M : 0)); spacing: Theme.space.M
+-            Label { text: root.title; textStyle: "title"; color: Theme.colors.text; width: Math.min(implicitWidth, extras.width)
 -                height: root.titleHeight; elide: Text.ElideRight; visible: text !== "" && root.titleShown }
-+                topPadding: root._titlePad; bottomPadding: root._titlePad; height: root.titleHeight + 2 * root._titlePad
++        height: !root.bare && (root.title || root.closable || extras.children.length > 1 || toolsRow.implicitWidth > 0) ? root.controlHeight : 0
++        Row { id: extras
++            readonly property bool cardHead: true
++            // what the card's own puts beside the title (headerExtra), each with the gap before it
++            readonly property real othersWidth: {
++                let room = 0
++                for (const child of children) if (child !== titleLabel && child.visible && child.width > 0) room += child.width + spacing
++                return room
++            }
++            width: Math.max(0, parent.width - root._trail); height: parent.height; spacing: root.headGap
++            Label { id: titleLabel; text: root.title; textStyle: "title"; color: Theme.colors.text
++                width: Math.max(0, extras.width - extras.othersWidth); height: extras.height; verticalAlignment: Text.AlignVCenter
 +                elide: Text.ElideRight; visible: text !== "" && root.titleShown }
 +        }
-+        Row { id: toolsRow
++        Row { id: toolsRow; objectName: "cardToolsRow"
++            readonly property real cardTitleBaseline: !root.separateTools && titleLabel.visible
++                ? extras.y + titleLabel.y + titleLabel.baselineOffset - y : -1
 +            parent: root.separateTools ? toolBand : heading
-+            anchors.right: root.separateTools ? toolBand.right : help.visible ? help.left : close.visible ? close.left : heading.right
-+            anchors.verticalCenter: parent.verticalCenter; spacing: Theme.space.XS
-@@ -53 +66 @@
++            x: root.separateTools ? toolBand.width - width
++                                  : (help.visible ? help.x : root.closable ? close.x : heading.width + root.headGap) - root.headGap - width
++            y: (parent.height - height) / 2; spacing: root.headGap
+@@ -50 +86,2 @@
+-            x: Math.round((root.closable ? close.x-Theme.space.S : parent.width)-width); y: Math.round((parent.height-height)/2)
++            width: root.controlHeight; height: root.controlHeight
++            x: (root.closable ? close.x - root.headGap : parent.width) - width
+@@ -52,3 +89,3 @@
+-        // R632: in the middle of the row (its title's, or the taller band laid in it)
 -        Button { id: close; objectName: "cardClose"; x: parent.width-width+4; y: (parent.height-height)/2
-+        Button { id: close; objectName: "cardClose"; x: parent.width-width; y: (parent.height-height)/2
-@@ -66,5 +79,44 @@
+-            visible: root.closable; width: 20; height: 20; padding: 0; flat: true; focusPolicy: Qt.NoFocus
++        Button { id: close; objectName: "cardClose"; x: parent.width-width
++            width: root.controlHeight; height: root.controlHeight
++            visible: root.closable; compact: true; flat: true; focusPolicy: Qt.NoFocus
+@@ -56,2 +93 @@
+-            contentItem: Icon { name: "control:close"; color: Theme.colors.muted }
+-            background: Rectangle { radius: Theme.radius.INNER; color: close.hovered ? Theme.colors.hover : "transparent" }
++            iconName: "control:close"
+@@ -66,5 +102,44 @@
 -    Item { id: body; parent: face; x: root._side
 -        // R704: at the sides and the foot the margin holds the card's line too; under the head's row there is no line,
 -        // so the margin less that line: the same air on the four sides
@@ -12569,7 +13712,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    property real bodyHeight: -1
 +    Item { id: body; parent: root; x: root.flush ? 0 : root._side
 +        readonly property bool flushZone: root.flush
-+        y: root.flush ? seam.y + seam.height : (root.bare ? 0 : heading.height ? headerStack.y + headerStack.height + (root.bodyMargin >= 0 ? root.bodyMargin : ControlMetrics.titleGap) : root._side + root.bodyTop)
++        y: root.flush ? seam.y + seam.height : (root.bare ? 0 : seam.hasHead ? headerStack.y + headerStack.height + root.headInset : root._side + root.bodyTop)
 +        width: root.bodyWidth >= 0 ? root.bodyWidth : Math.max(0, parent.width-2*x)
 +        height: root.bodyHeight >= 0 ? root.bodyHeight : Math.max(0, (root.flush ? footLine.y : parent.height-root._side)-y) }
 +
@@ -12578,8 +13721,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    onWorkingChanged: if (!working) showJob = false
 +    Timer { running: root.working; interval: Theme.motion.SIGN; onTriggered: root.showJob = root.working }
 +    Column { id: headerStack; parent: root
-+        x: ControlMetrics.cardMargin; width: Math.max(0, parent.width - 2*x)
-+        y: heading.height ? heading.y + heading.height + root.bodyTop + (height ? spacing : 0) : ControlMetrics.headPad + root.bodyTop
++        x: root.headInset; width: Math.max(0, parent.width - 2*x)
++        y: heading.height ? heading.y + heading.height + root.bodyTop + (height ? root.headInset : 0) : root.headInset + root.bodyTop
 +        spacing: Theme.space.S
 +        Item { id: toolBand; width: parent.width; height: root.separateTools ? toolsRow.implicitHeight : 0 }
 +        Label { visible: !root.showJob && text !== ""; text: root.subtitle; width: parent.width
@@ -12592,7 +13735,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    }
 +    Rectangle { id: seam; parent: root; objectName: "cardSeam"
 +        readonly property bool hasHead: heading.height > 0 || headerStack.implicitHeight > 0
-+        y: hasHead ? headerStack.y + headerStack.height + ControlMetrics.headPad : 0
++        y: hasHead ? headerStack.y + headerStack.height + root.headInset : 0
 +        width: parent.width; height: root.flush && (hasHead || root.showJob) ? (root.showJob ? ControlMetrics.progressThread : Theme.line.HAIR) : 0
 +        color: Theme.colors.line
 +        Loader { anchors.fill: parent; active: root.showJob
@@ -12601,15 +13744,19 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    }
 +    Rectangle { id: footLine; parent: root; width: parent.width; color: Theme.colors.line
 +        height: foot.shown ? Theme.line.HAIR : 0
-+        y: foot.shown ? foot.y - ControlMetrics.headPad - height : parent.height }
++        y: foot.shown ? foot.y - root.headInset - height : parent.height }
 +    // as the head's rows: never hidden by itself, `shown` while a button in it is
 +    Row { id: foot; parent: root; readonly property bool shown: implicitWidth > 0; spacing: Theme.space.S
-+        anchors.right: parent.right; anchors.rightMargin: ControlMetrics.cardMargin
-+        anchors.bottom: parent.bottom; anchors.bottomMargin: ControlMetrics.headPad }
++        anchors.right: parent.right; anchors.rightMargin: root.headInset
++        anchors.bottom: parent.bottom; anchors.bottomMargin: root.headInset }
 ```
 
 <!-- Controls/PagedPreview.qml -->
 ### Controls/PagedPreview.qml
+
+Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). L'elemento ha il suo `ContextTap`, che apre lo stesso menu con il tasto destro; `C.ContextMenu` resta per la tastiera. Acceso solo quando la pagina ha un menu. Prova: `tests/casa/test_context_tap.py`.
+
+18/12/2026. Al cambio di larghezza resta in cima la stessa riga della stessa pagina; lo zoom tiene il suo centro.
 
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Report/ReportPage.qml
@@ -12695,15 +13842,17 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        pageColumn.forceLayout()
 @@ -56 +73,0 @@
 -            // the last pages cannot come to the middle: the page asked is the one shown
-@@ -63,4 +80 @@
+@@ -63,4 +80,3 @@
 -    Connections {
 -        target: root.backend; ignoreUnknownSignals: true
 -        function onPageAsked(page) { root.goToPage(page, false) }
 -    }
 +    Later { id: updatePageSoon; onTriggered: preview.updatePage() }
-@@ -71,0 +86 @@
++    // once the column has laid the pages at their new size (the flickable may have moved meanwhile)
++    Later { id: placeAgain; onTriggered: { preview.restorePlace(); preview.placing = false; preview.updatePage() } }
+@@ -71,0 +88 @@
 +    ListModel { id: pageModel }
-@@ -73,84 +88,12 @@
+@@ -73,84 +90,12 @@
 -        const pages = backend ? backend.pages : []
 -        for (let i = 0; i < pages.length; ++i) {
 -            const row = {"source": pages[i].source, "ratio": pages[i].ratio, "page": pages[i].page}
@@ -12800,7 +13949,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        objectName: "exportPreview"
 +        // The host sets this viewport size. Its page column derives its width from the viewport.
 +        implicitWidth: 0
-@@ -158,14 +101,40 @@
+@@ -158,154 +103,139 @@
 -        anchors.margins: root.contentMargin
 -        spacing: Theme.space.M
 -        GridLayout {
@@ -12815,47 +13964,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                visible: text !== ""
 -                Layout.maximumWidth: root.width * 0.6
 -                elide: Text.ElideRight
-+        clip: true
-+        padding: root.frameThickness
-+        background: null
-+        activeFocusOnTab: true
-+        Keys.onPressed: event => {
-+            if (event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) return
-+            let page = 0
-+            if (event.key === Qt.Key_PageDown) page = currentPage + 1
-+            else if (event.key === Qt.Key_PageUp) page = currentPage - 1
-+            else if (event.key === Qt.Key_Home) page = 1
-+            else if (event.key === Qt.Key_End) page = pageModel.count
-+            else return
-+            root.goToPage(page, true); event.accepted = true
-+        }
-+        // R509: the pages fill the column up to 822 points, times the zoom
-+        property real minZoom: 0.5
-+        property real maxZoom: 4
-+        property real zoom: 1
-+        // the sheet's width at 96 dpi: A4 landscape 1123, upright 794 (Meridiana's report: 822 points)
-+        readonly property real fitWidth: Math.max(120, Math.min(root.paperWidth, availableWidth - 2 * Theme.space.XL))
-+        readonly property real pageWidth: Math.round(fitWidth * zoom)
-+        property int currentPage: 1
-+        onCurrentPageChanged: root.shownPageChanged(currentPage)
-+        function zoomTo(value) {
-+            scrollMove.stop()
-+            const flick = contentItem, before = Math.max(1, pageWidth)
-+            const centreX = flick.contentX + width / 2, centreY = flick.contentY + height / 2
-+            zoom = Math.max(minZoom, Math.min(maxZoom, value))
-+            const k = pageWidth / before
-+            flick.contentX = Math.max(0, Math.min(contentWidth - width, centreX * k - width / 2))
-+            flick.contentY = Math.max(0, Math.min(pageColumn.height - height, centreY * k - height / 2))
-+        }
-+        function zoomBy(factor) { zoomTo(zoom * factor) }
-+        function updatePage() {
-+            pageColumn.forceLayout()
-+            const middle = contentItem.contentY + height / 2
-+            let found = 1
-+            for (let i = 0; i < pageRepeater.count; ++i) {
-+                const row = pageRepeater.itemAt(i)
-+                if (row && row.y <= middle) found = Number(row.page) || i + 1
-@@ -173,12 +142,34 @@
+-            }
 -        // R510: the page's number and the zoom in a bar that stays put, never in a tip that rides on the page;
 -        // R743 (Daniel 22/11/2026): on the title's row, at its right, so that the pages have the room
 -        RowLayout {
@@ -12868,41 +13977,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                objectName: "reportPageNumber"
 -                textStyle: "secondary"; color: Theme.colors.muted; elide: Text.ElideRight
 -                text: pageModel.count > 0 ? (root.words.pageOf || "").replace("{n}", preview.currentPage).replace("{total}", root.backend && root.backend.pageCount ? root.backend.pageCount : pageModel.count) : ""
-+            currentPage = found
-+        }
-+        Connections {
-+            target: preview.contentItem
-+            function onContentYChanged() { preview.updatePage() }
-+            function onMovementStarted() { scrollMove.stop() }
-+        }
-+        contentWidth: Math.max(availableWidth, pageWidth + 2 * Theme.space.XL)
-+        QQC.ScrollBar.horizontal: C.ScrollBar {
-+            orientation: Qt.Horizontal; parent: preview
-+            x: root.frameThickness; y: preview.height - height - root.frameThickness
-+            width: preview.width - 2*x
-+            policy: preview.pageWidth + 2 * Theme.space.XL > preview.availableWidth ? QQC.ScrollBar.AsNeeded : QQC.ScrollBar.AlwaysOff
-+        }
-+        Connections {
-+            target: verticalBar.scrolling
-+            function onScrolled(to) { scrollMove.stop() }
-+        }
-+        QQC.ScrollBar.vertical: C.ScrollBar {
-+            id: verticalBar
-+            onPressedChanged: if (pressed) scrollMove.stop()
-+            framed: true; shadowFrame: null; parent: preview; x: preview.width - width - root.frameThickness; y: root.frameThickness; height: preview.height - 2*y }
-+        Column {
-+            id: pageColumn
-+            width: preview.contentWidth - Theme.space.XL
-+            onHeightChanged: preview.updatePage()
-+            topPadding: Theme.space.L
-+            bottomPadding: Theme.space.XL
-+            spacing: Theme.space.XL
-+            // Ctrl and the wheel zoom the pages; the wheel alone scrolls them
-+            WheelHandler {
-+                acceptedModifiers: Qt.ControlModifier
-+                target: null
-+                onWheel: (event) => preview.zoomBy(event.angleDelta.y > 0 ? 1.25 : 1 / 1.25)
-@@ -186,126 +177,16 @@
+-            }
 -            M.TextField {
 -                id: pageEntry; objectName: "reportGoToPage"
 -                Layout.preferredWidth: Math.ceil(Theme.measureText(String(pageModel.count), "body").width) + 2 * Theme.space.L
@@ -13029,6 +14104,128 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                    for (let i = 0; i < pageRepeater.count; ++i) {
 -                        const row = pageRepeater.itemAt(i)
 -                        if (row && row.y <= middle) found = Number(row.page) || i + 1
++        clip: true
++        padding: root.frameThickness
++        background: null
++        activeFocusOnTab: true
++        Keys.onPressed: event => {
++            if (event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) return
++            let page = 0
++            if (event.key === Qt.Key_PageDown) page = currentPage + 1
++            else if (event.key === Qt.Key_PageUp) page = currentPage - 1
++            else if (event.key === Qt.Key_Home) page = 1
++            else if (event.key === Qt.Key_End) page = pageModel.count
++            else return
++            root.goToPage(page, true); event.accepted = true
++        }
++        // R509: the pages fill the column up to 822 points, times the zoom
++        property real minZoom: 0.5
++        property real maxZoom: 4
++        property real zoom: 1
++        // the sheet's width at 96 dpi: A4 landscape 1123, upright 794 (Meridiana's report: 822 points)
++        readonly property real fitWidth: Math.max(120, Math.min(root.paperWidth, availableWidth - 2 * Theme.space.XL))
++        readonly property real pageWidth: Math.round(fitWidth * zoom)
++        property int currentPage: 1
++        onCurrentPageChanged: root.shownPageChanged(currentPage)
++        function zoomTo(value) {
++            scrollMove.stop()
++            const flick = contentItem, before = Math.max(1, pageWidth)
++            const centreX = flick.contentX + width / 2, centreY = flick.contentY + height / 2
++            zooming = true
++            zoom = Math.max(minZoom, Math.min(maxZoom, value))
++            const k = pageWidth / before
++            flick.contentX = Math.max(0, Math.min(contentWidth - width, centreX * k - width / 2))
++            flick.contentY = Math.max(0, Math.min(pageColumn.height - height, centreY * k - height / 2))
++            zooming = false
++            keepPlace()
++        }
++        // Daniel 18/12/2026 (Export: «ridimensionando i pannelli laterali la preview del documento scorre»): the place
++        // one reads, the page at the top of the view and how far down it the view begins, is kept when the width
++        // changes (a side panel resized, the window): the pages are drawn larger or smaller and the same line of the
++        // same page stays at the top. A zoom keeps its own centre (zoomTo); a scroll is the new place to keep.
++        property int keptIndex: 0
++        property real keptShare: 0
++        property bool zooming: false
++        property bool placing: false
++        // the pages' places from their ratios, as the column lays them, whatever the order the bindings follow
++        function pageHeight(index) { return Math.round(pageWidth * pageModel.get(index).ratio) + 2 }
++        function pageTop(index) {
++            let y = pageColumn.topPadding
++            for (let i = 0; i < index; ++i) y += pageHeight(i) + pageColumn.spacing
++            return y
++        }
++        // a scroll: the rows are laid out, read them
++        function keepPlace() {
++            if (placing || zooming || !pageRepeater.count) return
++            const top = contentItem.contentY
++            let index = 0
++            for (let i = 1; i < pageRepeater.count; ++i) {
++                const row = pageRepeater.itemAt(i)
++                if (!row || row.y > top) break
++                index = i
++            }
++            const row = pageRepeater.itemAt(index)
++            if (!row) return
++            keptIndex = index
++            keptShare = (top - row.y) / Math.max(1, row.height)
++        }
++        function restorePlace() {
++            if (!pageModel.count) return
++            const index = Math.min(keptIndex, pageModel.count - 1)
++            const room = pageTop(pageModel.count - 1) + pageHeight(pageModel.count - 1) + pageColumn.bottomPadding
++            scrollMove.stop()
++            contentItem.contentY = Math.max(0, Math.min(room - contentItem.height, pageTop(index) + keptShare * pageHeight(index)))
++        }
++        onPageWidthChanged: {
++            if (zooming || !pageModel.count) return
++            placing = true
++            restorePlace()
++            placeAgain.ask()
++        }
++        function zoomBy(factor) { zoomTo(zoom * factor) }
++        function updatePage() {
++            pageColumn.forceLayout()
++            const middle = contentItem.contentY + height / 2
++            let found = 1
++            for (let i = 0; i < pageRepeater.count; ++i) {
++                const row = pageRepeater.itemAt(i)
++                if (row && row.y <= middle) found = Number(row.page) || i + 1
++            }
++            currentPage = found
++        }
++        Connections {
++            target: preview.contentItem
++            function onContentYChanged() { preview.updatePage(); preview.keepPlace() }
++            function onMovementStarted() { scrollMove.stop() }
++        }
++        contentWidth: Math.max(availableWidth, pageWidth + 2 * Theme.space.XL)
++        QQC.ScrollBar.horizontal: C.ScrollBar {
++            orientation: Qt.Horizontal; parent: preview
++            x: root.frameThickness; y: preview.height - height - root.frameThickness
++            width: preview.width - 2*x
++            policy: preview.pageWidth + 2 * Theme.space.XL > preview.availableWidth ? QQC.ScrollBar.AsNeeded : QQC.ScrollBar.AlwaysOff
++        }
++        Connections {
++            target: verticalBar.scrolling
++            function onScrolled(to) { scrollMove.stop() }
++        }
++        QQC.ScrollBar.vertical: C.ScrollBar {
++            id: verticalBar
++            onPressedChanged: if (pressed) scrollMove.stop()
++            framed: true; shadowFrame: null; parent: preview; x: preview.width - width - root.frameThickness; y: root.frameThickness; height: preview.height - 2*y }
++        Column {
++            id: pageColumn
++            width: preview.contentWidth - Theme.space.XL
++            onHeightChanged: preview.updatePage()
++            topPadding: Theme.space.L
++            bottomPadding: Theme.space.XL
++            spacing: Theme.space.XL
++            // Ctrl and the wheel zoom the pages; the wheel alone scrolls them
++            WheelHandler {
++                acceptedModifiers: Qt.ControlModifier
++                target: null
++                onWheel: (event) => preview.zoomBy(event.angleDelta.y > 0 ? 1.25 : 1 / 1.25)
++            }
 +            Repeater {
 +                id: pageRepeater
 +                model: pageModel
@@ -13043,9 +14240,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                    activeFocusOnTab: !!root.pageMenu
 +                    QQC.ContextMenu.menu: root.pageMenu
 +                    QQC.ContextMenu.onRequested: position => root.menuRequested(pageRow.page)
++                    ContextTap { enabled: !!root.pageMenu; menu: root.pageMenu; onRequested: root.menuRequested(pageRow.page) }
 +                    Keys.onMenuPressed: event => {
 +                        if (root.pageMenu) { root.menuRequested(pageRow.page); root.pageMenu.popup(pageRow); event.accepted = true }
-@@ -313,88 +194,22 @@
+@@ -313,88 +243,22 @@
 -                    currentPage = found
 -                }
 -                onPageWidthChanged: redraw.restart()
@@ -13156,7 +14354,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +                            mipmap: true
 +                            cache: false
 +                            Accessible.name: (root.labels.pageOf || "").replace("{n}", pageRow.page).replace("{total}", root.total)
-@@ -405,22 +219,0 @@
+@@ -405,22 +268,0 @@
 -                M.EmptyState {
 -                    objectName: "reportEmpty"
 -                    anchors.centerIn: preview
@@ -13184,18 +14382,22 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/PreviewTools.qml -->
 ### Controls/PreviewTools.qml
 
+18/12/2026. headGap fra i comandi; testi e campo alti un comando.
+
+Il campo sostituisce il numero nella frase tradotta e condivide altezza e centro con i pulsanti a icona. I testi condividono la linea di base del campo e del titolo della carta.
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Report/ReportPage.qml
 +++ Controls/PreviewTools.qml
-@@ -2 +1,0 @@
+@@ -2,3 +2 @@
 -import QtQuick.Controls.Basic as C
-@@ -4 +3 @@
+-import QtQuick.Layouts
 -import QtQuick.Dialogs
 +import Casa.Controls as C
-@@ -6,21 +5,11 @@
+@@ -6,2 +3,0 @@
 -import Casa.Controls as M
 -import "Outline.js" as Outline
--
+@@ -9,18 +5,20 @@
 -Item {
 -    id: root
 -    property var backend
@@ -13214,24 +14416,41 @@ Run the checks with `python -I tools/check_telaio.py`.
 -        let found = null
 -        for (const node of outlineNodes) if (node.page <= page) found = node
 -        return found
-+RowLayout {
++Row {
++    id: previewBar
 +    required property Item preview
 +    property var labels: ({})
-+    id: previewBar
 +    objectName: "exportPreviewBar"
 +    visible: preview.count > 0
-+    spacing: Theme.space.XS
-+    C.CopyLabel {
-+        objectName: "exportPageNumber"
-+        textStyle: "secondary"; color: Theme.colors.muted; elide: Text.ElideRight
-+        text: preview.count > 0 ? (previewBar.labels.pageOf || "").replace("{n}", preview.currentPage).replace("{total}", preview.total || preview.count) : ""
-@@ -28,14 +17,9 @@
++    // things of a card's title bar: a control high, the bar's gap between two (ControlMetrics.headGap)
++    spacing: C.ControlMetrics.headGap
++
++    readonly property int total: preview.total || preview.count
++    readonly property var pageWords: (labels.pageOf || "").replace("{total}", total).split("{n}")
++    readonly property real titleBaseline: parent?.cardTitleBaseline >= 0 ? parent.cardTitleBaseline - y : -1
++
++    FontMetrics { id: entryMetrics; font: pageEntry.font }
++    FontMetrics { id: labelMetrics; font: beforePage.font }
++    component PreviewLabel: C.CopyLabel {
++        height: Theme.size.CONTROL
++        verticalAlignment: Text.AlignTop
++        topPadding: pageEntry.baselineOffset - labelMetrics.ascent
++        textStyle: "secondary"
+@@ -28,5 +26,8 @@
 -    function rememberLocation() {
 -        scrollMove.stop()
 -        const node = nodeAt(preview.currentPage)
 -        savedLocation = {key: node ? node.key : "", parentKey: node ? node.parentKey : "", page: preview.currentPage}
 -        if (backend) backend.setReplacingPages(true)
--    }
++
++    PreviewLabel {
++        id: beforePage
++        objectName: "exportPageNumber"
++        color: Theme.colors.muted
++        text: previewBar.pageWords[0].trim()
++        visible: text !== ""
++        copyText: (previewBar.labels.pageOf || "").replace("{n}", preview.currentPage).replace("{total}", previewBar.total)
+@@ -34,8 +35,13 @@
 -    function restoreLocation() {
 -        const saved = savedLocation
 -        savedLocation = null
@@ -13241,15 +14460,19 @@ Run the checks with `python -I tools/check_telaio.py`.
 -            const node = outlineNodes.find(n => n.key === saved.key) || outlineNodes.find(n => n.key === saved.parentKey)
 -            goToPage(node ? node.page : saved.page, false)
 +    C.TextField {
-+        id: pageEntry; objectName: "exportGoToPage"
-+        Layout.preferredWidth: Math.ceil(Theme.measureText(String(preview.count), "body").width) + 2 * Theme.space.L
++        id: pageEntry
++        objectName: "exportGoToPage"
++        height: Theme.size.CONTROL
++        width: Math.ceil(entryMetrics.advanceWidth("0".repeat(String(Math.max(previewBar.total, preview.count)).length)))
++            + leftPadding + rightPadding
++        font.features: {"tnum": 1}
++        horizontalAlignment: TextInput.AlignRight
 +        Accessible.name: previewBar.labels.goToPage || ""
 +        text: String(preview.currentPage)
-+        validator: IntValidator { bottom: 1; top: Math.max(1, preview.count) }
-+        onAccepted: {
-+            if (acceptableInput) preview.goToPage(Number(text), false)
-+            preview.focusPages()
-@@ -43,18 +27,4 @@
++        Binding on topPadding {
++            when: previewBar.titleBaseline >= 0
++            value: previewBar.titleBaseline - entryMetrics.ascent
+@@ -43,18 +49,9 @@
 -        // The index follows only the restored location, after the new layout has settled.
 -        if (backend) backend.setReplacingPages(false)
 -    }
@@ -13268,27 +14491,39 @@ Run the checks with `python -I tools/check_telaio.py`.
 -        } else {
 -            scrollMove.to = top
 -            scrollMove.start()
++        validator: IntValidator { bottom: 1; top: Math.max(1, preview.count) }
++        onAccepted: {
++            if (acceptableInput) preview.goToPage(Number(text), false)
++            preview.focusPages()
++        }
 +        onActiveFocusChanged: if (!activeFocus) text = String(preview.currentPage)
 +        Connections {
 +            target: preview
 +            function onCurrentPageChanged() { if (!pageEntry.activeFocus) pageEntry.text = String(preview.currentPage) }
-@@ -63,3 +33,7 @@
+@@ -63,3 +60,7 @@
 -    Connections {
 -        target: root.backend; ignoreUnknownSignals: true
 -        function onPageAsked(page) { root.goToPage(page, false) }
-+    C.ToolButton { objectName: "exportZoomOut"; mode: "icons"; iconName: "zoom_out"; Accessible.name: text; text: previewBar.labels.zoomOut || ""; enabled: preview.zoom > preview.minZoom + 0.001; onClicked: preview.zoomBy(1 / 1.25) }
-+    C.CopyLabel {
-+        objectName: "exportZoom"
-+        Layout.preferredWidth: Math.ceil(Theme.measureText("300 %", "secondary").width) + Theme.space.S
-+        horizontalAlignment: Text.AlignHCenter; textStyle: "secondary"; font.features: {"tnum": 1}
-+        text: Math.round(preview.zoom * 100) + " %"
-+        TapHandler { onTapped: preview.zoomTo(1) }
-@@ -67,362 +41 @@
++    PreviewLabel {
++        objectName: "exportPageTotal"
++        color: Theme.colors.muted
++        text: (previewBar.pageWords[1] || "").trim()
++        visible: text !== ""
++        activeFocusOnTab: !beforePage.visible
++        copyText: beforePage.copyText
+@@ -67,4 +68,7 @@
 -    NumberAnimation {
 -        id: scrollMove; target: preview.contentItem; property: "contentY"
 -        duration: Theme.reducedMotion ? 0 : Theme.motion.NORMAL
 -        easing.type: Theme.motion.EASE
--    }
++    C.ToolButton { objectName: "exportZoomOut"; mode: "icons"; iconName: "zoom_out"; Accessible.name: text; text: previewBar.labels.zoomOut || ""; enabled: preview.zoom > preview.minZoom + 0.001; onClicked: preview.zoomBy(1 / 1.25) }
++    PreviewLabel {
++        objectName: "exportZoom"
++        width: Math.ceil(Theme.measureText("300 %", "secondary").width) + Theme.space.S
++        horizontalAlignment: Text.AlignHCenter; font.features: {"tnum": 1}
++        text: Math.round(preview.zoom * 100) + " %"
++        TapHandler { onTapped: preview.zoomTo(1) }
+@@ -72,357 +76 @@
 -    function syncPages() {
 -        const pages = backend ? backend.pages : []
 -        for (let i = 0; i < pages.length; ++i) {
@@ -13835,6 +15070,32 @@ Run the checks with `python -I tools/check_telaio.py`.
 +++ Controls/HelpMark.qml
 @@ -16,0 +17 @@
 +    signal exampleSelected(string example)
+@@ -38 +39 @@
+-            // on whole device pixels of the window, as some renderers draw it anyway (see the «?» below)
++            // Snap the disc itself to the window's device pixels.
+@@ -44,8 +45 @@
+-        // The «?» by its outline (Theme.glyphAxis), not by its advance: its dot on the disc's vertical axis. Qt may draw
+-        // a glyph from the device pixel under its origin and a rectangle on the nearest one (the software renderer
+-        // does, at every scale), so the disc and the glyph's origin both go on whole device pixels of the window, the
+-        // nearest to the ideal ones: with any renderer the dot then lands within half a device pixel of the axis, and
+-        // the sign stays sharp. `deviceAt` follows the mark on the window, frame by frame (a scroll, a layout),
+-        // because no property says where an item is in the window.
+-        Text {
+-            id: sign
++        Icon {
+@@ -53,5 +47,4 @@
+-            readonly property var glyph: Theme.glyphAxis(text, font.pixelSize, font.weight)
+-            text: "?"
+-            x: root.onPixel(disc.x + disc.width / 2 - glyph.axis, root.deviceAt.x)
+-            y: root.onPixel(disc.y + disc.height / 2 - (glyph.top + glyph.bottom) / 2 - baselineOffset, root.deviceAt.y)
+-            font.family: Theme.fontFamily; font.pixelSize: Theme.type.CAPTION; font.weight: Theme.type.SEMIBOLD
++            x: disc.x; y: disc.y; width: disc.width; height: disc.height
++            badgeText: "?"
++            badgeFont: Qt.font({family: Theme.fontFamily, pixelSize: Theme.type.CAPTION,
++                                weight: Theme.type.SEMIBOLD})
+@@ -68 +61 @@
+-    // the mark's corner on the window, in device pixels (see the «?» above), and a local position put on the nearest
++    // the mark's corner on the window, in device pixels, and a local position put on the nearest
 ```
 
 <!-- Controls/BarRule.qml -->
@@ -15332,6 +16593,10 @@ Run the checks with `python -I tools/check_telaio.py`.
 <!-- Controls/TreeBranch.qml -->
 ### Controls/TreeBranch.qml
 
+Con lo scorrimento frazionario la griglia del disegno segue il contenuto. Il tratto parte dalla punta della freccia e termina con un arco arrotondato. 18/12/2026: `turnMotion` fa girare la freccia e poi uscire il ramo dalla sua punta anche con le righe immediate (`rowMotion: false`); in chiusura, senza righe da ritirare, la freccia torna subito.
+
+18/12/2026. Il disegno del rametto è scritto nei pixel della propria immagine: dipende solo dalla sua altezza, non dalla posizione della riga, e i rametti di una stessa altezza condividono una sola immagine decodificata (a 125 e 150 % ogni riga ne chiedeva una nuova a ogni apertura). Il rametto risale solo fino al contenuto della vista e prende dall'ospite la posizione della vista nella scena (scrollBase).
+
 ```diff
 --- src/meridiana/gui/qml/Meridiana/Controls/Table.qml
 +++ Controls/TreeBranch.qml
@@ -15364,7 +16629,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 -//   whatever is chosen, hovered or scrolled under them.
 +
 +// A single silhouette, also where an intermediate twig meets the continuing stem.
-@@ -29,19 +7,21 @@
+@@ -29,19 +7,23 @@
 -    id: root
 -    property var columns: []
 -    property var model: []
@@ -15385,30 +16650,43 @@ Run the checks with `python -I tools/check_telaio.py`.
 -            if (own !== undefined && own.a > .99) return own
 -            if (up.color !== undefined && up.color.a > .99) return up.color
 +    id: branch
-+    objectName: "treeBranch"
-+    required property bool twig
-+    required property bool last
-+    required property color ink
-+    // One moving edge, from the arrow (step zero) through the children in display order.
-+    // The row already clips the content to its current height. Keep the final arc intact.
-+    property real progress: 1
-+    property int step: 0
-+    property int steps: 1
-+    readonly property real revealed: Math.max(0, Math.min(1, progress * steps - step))
-+    readonly property real line: ControlMetrics.branchLine
-+    readonly property real bend: Theme.radius.CARD
-+    implicitWidth: bend + line / 2
-+    readonly property real dpr: Screen.devicePixelRatio
-+    readonly property point origin: {
-+        // A scrolling contentItem, a reused delegate and a moved panel all shift the pixel grid.
-+        let left = 0, top = 0
-+        for (let item = branch; item; item = item.parent) {
-+            left += item.x
-+            top += item.y
-@@ -49 +29 @@
++    // One decorative clock per view. Model changes and keyboard focus never
++    // wait for it. Reversal starts at the current angle or length. `bare`: the
++    // rows came or went at once (no row motion), so a closing has no branch
++    // left to retract and the arrow turns back straight away.
++    component Motion: Item {
++        id: motion
++        objectName: "branchMotion"
++        property int row: -1
++        property int count: 0
++        property string key: ""
++        property real phase: 0
++        property bool opening: false
++        readonly property real angle: Math.min(1, phase)
++        readonly property real length: Math.max(0, phase - 1)
++        readonly property int half: Math.min(90, Math.round(Theme.motion.FAST * 0.7))
++        function finish() { part.stop(); row = -1; key = "" }
++        function start(index, id, opens, lines, bare) {
++            part.stop()
++            if (row !== index || key !== id) phase = opens ? 0 : 2
++            if (bare && !opens) phase = Math.min(phase, 1)
++            key = id; row = index; count = lines; opening = opens
++            advance()
+@@ -49 +31,12 @@
 -        return Theme.colors.panel
-+        return Qt.point(left, top)
-@@ -51,35 +31,5 @@
++        function advance() {
++            if (phase === (opening ? 2 : 0)) { finish(); return }
++            part.to = opening ? (phase < 1 ? 1 : 2) : (phase > 1 ? 1 : 0)
++            part.duration = Math.max(1, Math.round(half * Math.abs(part.to - phase)))
++            part.start()
++        }
++        NumberAnimation {
++            id: part
++            target: motion; property: "phase"
++            easing.type: Theme.motion.EASE
++            onFinished: motion.advance()
++        }
+@@ -51,35 +44,44 @@
 -    property int sortColumn: -1
 -    property bool sortAscending: true
 -    property var total: null
@@ -15444,12 +16722,51 @@ Run the checks with `python -I tools/check_telaio.py`.
 -    readonly property real wholeHeight: rows.count ? header.height + Math.max(rows.contentHeight, rows.count * rowHeight) + footer.height : implicitHeight
 -    activeFocusOnTab: true
 -    Accessible.role: Accessible.Table
++    objectName: "treeBranch"
++    required property bool twig
++    required property bool last
++    required property color ink
++    // One moving edge, from the arrow (step zero) through the children in display order.
++    // The row already clips the content to its current height. Keep the final arc intact.
++    property real progress: 1
++    property int step: 0
++    property int steps: 1
++    readonly property real revealed: Math.max(0, Math.min(1, progress * steps - step))
++    readonly property real line: ControlMetrics.branchLine
++    readonly property real bend: Theme.radius.CARD
++    implicitWidth: bend + line / 2
++    readonly property real dpr: Screen.devicePixelRatio
++    // Snap the raster once in content coordinates. Fractional scrolling moves the
++    // scene graph, never the SVG viewBox or the contour of a stationary branch.
++    property Item scrollContent: null
++    // The host's one answer for the place of its scrolled content (ControlMetrics.scrollBase): each contour then walks
++    // only up to the content, not every item up to the window, thousands of dependencies fewer when the rows of a
++    // branch move (Daniel 18/12/2026, fluidity). Without it the contour walks up to the window.
++    property point scrollBase: Qt.point(NaN, NaN)
++    readonly property point origin: {
++        let left = 0, top = 0, item = branch
++        if (scrollContent && !isNaN(scrollBase.x)) {
++            for (; item && item !== scrollContent; item = item.parent) { left += item.x; top += item.y }
++            if (item) return Qt.point(left + scrollBase.x, top + scrollBase.y)
++            left = 0; top = 0; item = branch
++        }
++        for (; item; item = item.parent) {
++            left += item.x
++            if (item !== branch.scrollContent) top += item.y
++        }
++        return Qt.point(left, top)
++    }
++    // Chevron draws a 20-unit icon snapped at its left edge. Align
++    // the centre of the stroke to exactly the same physical pixel grid.
++    readonly property real axis: origin.x + line / 2
++    readonly property real shift: ControlMetrics.pixelSnap(axis, -ControlMetrics.chevronBox / 2, dpr)
++                                  + ControlMetrics.chevronBox / 2
 +    readonly property real topPx: Math.round(origin.y * dpr)
 +    readonly property real bottomPx: Math.round((origin.y + height) * dpr)
 +    readonly property real middle: (topPx + bottomPx) / (2 * dpr) - origin.y
 +    readonly property real base: middle + line / 2
 +    readonly property real tangent: middle - bend
-@@ -87,37 +37,10 @@
+@@ -87,37 +89,11 @@
 -    property alias cellCopy: cellCommands
 -    property string frozenCell: ""
 -    property string frozenRows: ""
@@ -15493,11 +16810,12 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        // Concentric quarter circles end at their common centre's x: no horizontal tail.
 +        let path = "M0 " + top + "H" + w + "V" + tangent
 +                 + "A" + inner + " " + inner + " 0 0 0 " + outer + " " + (base - w)
-+                 + "V" + base + "A" + outer + " " + outer + " 0 0 1 "
++                 + "A" + w/2 + " " + w/2 + " 0 0 1 " + outer + " " + base
++                 + "A" + outer + " " + outer + " 0 0 1 "
 +        if (last) return path + "0 " + tangent + "Z"
 +        const join = tangent + Math.sqrt(w * (2 * outer - w))
 +        return path + w + " " + join + "V" + bottom + "H0Z"
-@@ -126,3 +49,6 @@
+@@ -126,3 +102,6 @@
 -    // ---- columns: widths, lefts, the ones in view
 -    function _minWidth(col) {
 -        return col.minWidth !== undefined ? col.minWidth : (col.chars || 8) * Theme.type.BODY * 0.62 + 2 * Theme.space.M
@@ -15507,7 +16825,7 @@ Run the checks with `python -I tools/check_telaio.py`.
 +        visible: height > 0
 +        clip: branch.revealed < 1
 +        sourceComponent: GraphicsInfo.api === GraphicsInfo.Software ? softwareContour : rasterContour
-@@ -130,152 +56,8 @@
+@@ -130,152 +109,9 @@
 -    readonly property real available: Math.max(0, width - tableBar.room)
 -    readonly property var widths: {
 -        const mins = columns.map(col => _minWidth(col))
@@ -15663,12 +16981,13 @@ Run the checks with `python -I tools/check_telaio.py`.
 +    Component {
 +        id: softwareContour
 +        Shape {
++            x: branch.shift
 +            preferredRendererType: Shape.CurveRenderer
 +            ShapePath {
 +                strokeColor: "transparent"
 +                fillColor: branch.ink
 +                PathSvg { path: branch.contour(0, branch.height) }
-@@ -285,38 +67,19 @@
+@@ -285,51 +121,36 @@
 -    ListView { id: rows; objectName: root.viewName; anchors.top: header.bottom; anchors.bottom: footer.top; width: parent.width; clip: true
 -        model: root.live ? root.model : root.order.length; reuseItems: true
 -        contentWidth: root.contentWidth
@@ -15707,26 +17026,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                        textStyle: typeof root.emphasis === "function" && row.rowData && root.emphasis(row.rowData, spec) ? "strong" : "body"
 -                        onImplicitHeightChanged: cells.measure()
 -                    }
-+    Component {
-+        id: rasterContour
-+        Item {
-+            Image {
-+                // Use the physical pixel grid and one transparent column at either side.
-+                readonly property real leftPx: Math.floor(branch.origin.x * branch.dpr) - 1
-+                readonly property int pixelsWide: Math.ceil((branch.origin.x + branch.width) * branch.dpr) - leftPx + 1
-+                readonly property int pixelsHigh: Math.max(1, branch.bottomPx - branch.topPx)
-+                x: leftPx / branch.dpr - branch.origin.x
-+                y: branch.topPx / branch.dpr - branch.origin.y
-+                width: pixelsWide / branch.dpr
-+                height: pixelsHigh / branch.dpr
-+                smooth: false
-+                source: {
-+                    if (branch.height <= 0) return ""
-+                    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + pixelsWide + '" height="' + pixelsHigh
-+                              + '" viewBox="' + x + ' ' + y + ' ' + width + ' ' + height
-+                              + '"><path fill="' + branch.ink + '" d="' + branch.contour(y, y + height) + '"/></svg>'
-+                    return "data:image/svg+xml," + encodeURIComponent(svg)
-@@ -325,28 +87,0 @@
+-                }
+-            }
 -            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.line.HAIR; color: Theme.colors.line_soft }
 -            HoverHandler { id: hover }
 -            TapHandler { id: tap
@@ -15738,11 +17039,46 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                }
 -                onTapped: if (!root.selectOnPress) root.select(row.source, tap.point.modifiers)
 -                onDoubleTapped: root.rowDoubleClicked(row.source)
--            }
--        }
++    // The same contour in the raster's own physical pixels. Its left edge lies a constant fraction into the first
++    // pixel column (the stroke is snapped to the arrow's grid) and its twig at half the raster's height, so the drawing
++    // depends only on the raster's size, never on where the row stands: every twig of the same height shares one
++    // decoded image (Daniel 18/12/2026, «ultra rapide»: each row's own source was decoded again at every opening).
++    function pixelContour(left, high) {
++        const s = dpr, w = line * s, outer = implicitWidth * s, inner = outer - w
++        const q = v => Math.round(v * 1024) / 1024
++        const x0 = q(left), x1 = q(left + w), x2 = q(left + outer)
++        if (!twig) return "M" + x0 + " 0H" + x1 + "V" + high + "H" + x0 + "Z"
++        const middle = high / 2, tangent = q(middle - bend * s), base = q(middle + line / 2 * s)
++        const path = "M" + x0 + " 0H" + x1 + "V" + tangent + "A" + q(inner) + " " + q(inner) + " 0 0 0 " + x2 + " " + q(base - w)
++                   + "A" + q(w / 2) + " " + q(w / 2) + " 0 0 1 " + x2 + " " + base + "A" + q(outer) + " " + q(outer) + " 0 0 1 "
++        if (last) return path + x0 + " " + tangent + "Z"
++        return path + x1 + " " + q(tangent + Math.sqrt(w * (2 * outer - w))) + "V" + high + "H" + x0 + "Z"
++    }
++    // the raster's place on the physical pixel grid, with one transparent column at either side
++    readonly property real leftPx: Math.floor((origin.x + shift) * dpr) - 1
++    readonly property int pixelsWide: Math.ceil((origin.x + shift + width + line / 2) * dpr) - leftPx + 1
++    readonly property int pixelsHigh: Math.max(1, bottomPx - topPx)
++    function raster() {
++        if (height <= 0) return ""
++        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + pixelsWide + '" height="' + pixelsHigh
++                  + '" viewBox="0 0 ' + pixelsWide + ' ' + pixelsHigh + '"><path fill="' + ink + '" d="'
++                  + pixelContour((origin.x + shift) * dpr - leftPx, pixelsHigh) + '"/></svg>'
++        return "data:image/svg+xml," + encodeURIComponent(svg)
++    }
++    Component {
++        id: rasterContour
++        Item {
++            Image {
++                x: branch.leftPx / branch.dpr - branch.origin.x
++                y: branch.topPx / branch.dpr - branch.origin.y
++                width: branch.pixelsWide / branch.dpr
++                height: branch.pixelsHigh / branch.dpr
++                smooth: false
++                source: branch.raster()
+@@ -338,2 +158,0 @@
 -        T.ScrollBar.vertical: ScrollBar { id: tableBar; fades: false }
 -        T.ScrollBar.horizontal: ScrollBar { fades: false }
--    }
+@@ -341,30 +159,0 @@
 -    EdgeFades { flickable: rows; barRoom: tableBar.room }
 -    Rectangle { id: footer; objectName: root.totalName; anchors.bottom: parent.bottom; width: parent.width; clip: true
 -        height: (root.total || root.summary) && rows.count ? root.rowHeight : 0; visible: height > 0; color: Theme.colors.field
@@ -15755,7 +17091,8 @@ Run the checks with `python -I tools/check_telaio.py`.
 -                column: root.firstColumn + index; headed: true
 -                height: parent.height; verticalAlignment: Text.AlignVCenter
 -                textStyle: "strong"; text: root.total ? root.cell(root.total, spec) : "" }
-@@ -355,16 +89,0 @@
+-        }
+-    }
 -    EmptyState { anchors.fill: parent; visible: rows.count === 0; title: root.emptyTitle; description: root.emptyDescription
 -        actionText: root.emptyActionText; onTriggered: root.emptyTriggered() }
 -    // framed: the four square corners outside the round ones, in the ground outside, then the outline over everything
@@ -16244,4 +17581,1446 @@ La pagina può perdere i metodi QML prima della sezione. La sezione si stacca fi
 @@ -36 +36 @@
 -                    hint.measured = !["check", "action", "note", "heading"].includes(outline.kind) && !outline.inlineWith
 +                    hint.measured = !["check", "action", "note", "heading", "growing"].includes(outline.kind) && !outline.inlineWith
+```
+
+<!-- Controls/CountBadge.qml -->
+### Controls/CountBadge.qml
+
+I numeri dei contatori usano il centro del riquadro di inchiostro delle icone.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/CountBadge.qml
++++ Controls/CountBadge.qml
+@@ -12 +12 @@
+-                   : Math.max(implicitHeight, number.implicitWidth + 2 * Theme.annotation.COUNT_PAD)
++                   : Math.max(implicitHeight, metrics.advanceWidth(root.value) + 2 * Theme.annotation.COUNT_PAD)
+@@ -15 +15,2 @@
+-    Text {
++    FontMetrics { id: metrics; font: number.badgeFont }
++    Icon {
+@@ -17,4 +18,6 @@
+-        anchors.centerIn: parent; text: root.value; color: root.ink
+-        font.family: Theme.fontFamily; font.pixelSize: Theme.annotation.LABEL_SIZE
+-        font.weight: Theme.annotation.WEIGHT
+-        font.features: {"tnum": 1}
++        anchors.fill: parent
++        badgeText: root.value
++        badgeFont: Qt.font({family: Theme.fontFamily, pixelSize: Theme.annotation.LABEL_SIZE,
++                            weight: Theme.annotation.WEIGHT})
++        color: root.ink
++        tabularBadge: true
+```
+
+<!-- Controls/Arrow.qml -->
+### Controls/Arrow.qml
+
+La freccia conserva il disegno a pixel interi e usa il posizionamento di Icon.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/Arrow.qml
++++ Controls/Arrow.qml
+@@ -17 +16,0 @@
+-    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+@@ -21,6 +20,2 @@
+-    // where the item is in the window, read again when it or its control moves or changes size
+-    readonly property point scene: { x; y; width; height; visible; parent && parent.x; parent && parent.y
+-                                     return mapToItem(null, 0, 0) }
+-    Image {
+-        x: ControlMetrics.pixelSnap(root.scene.x, (root.width - width) / 2, root.dpr)
+-        y: ControlMetrics.pixelSnap(root.scene.y, (root.height - height) / 2, root.dpr)
++    Icon {
++        centerInFace: true
+@@ -28,4 +23,3 @@
+-        sourceSize: Qt.size(width, height)
+-        smooth: false
+-        source: "image://casa/control:arrow-" + root.direction + "/" + encodeURIComponent(root.color.toString())
+-                + "/" + (Theme.dark ? "dark" : "light") + "/on"
++        name: "control:arrow-" + root.direction
++        color: root.color
++        dimDisabled: false
+```
+
+<!-- Scene/NorthSign.qml -->
+### Scene/NorthSign.qml
+
+Comandi della vista 3D e indicatore del nord di Meridiana. Il programma registra azioni e testi, il kit disegna i controlli.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/NorthSign.qml
++++ Scene/NorthSign.qml
+@@ -6,6 +6 @@
+-// R643 (Daniel 15/11/2026, proposal A of the sketches r35-bussola: «ago a due colori»): the sign of North over a view,
+-// the same in the plan (Plan/Compass.qml) and in the 3D view (View3D/Viewport.qml, under the cube). A needle on the
+-// overlays' glass, the North half in the overlays' ink, the South half in the same ink at Theme.signs.north.soft; the
+-// drawing is app/interface/north_sign.py, the one the report prints (report/figures.py). Turned (North not up) the
+-// pointer becomes a hand, the glass takes the hover layer under it and a click asks for North up again (`clicked`); the
+-// degrees, when given, stand under it in a pill of the same glass, never on the picture bare.
++// Two-tone needle from app/interface/north_sign.py, on the shared overlay.
+@@ -13,0 +9 @@
++    readonly property real pillHeight: 18
+@@ -20,2 +16,2 @@
+-    readonly property var drawing: Theme.signs.north
+-    readonly property real side: MC.ControlMetrics.northSign
++    readonly property var drawing: ({"box": 100.0, "soft": 0.42, "north": "M50,10 L60,50 L40,50 Z", "south": "M40,50 L60,50 L50,90 Z"})
++    readonly property real side: 40
+@@ -26 +22 @@
+-    height: side + (degreesText.length > 0 ? Theme.space.XS + MC.ControlMetrics.northPill : 0)
++    height: side + (degreesText.length > 0 ? Theme.space.XS + pillHeight : 0)
+@@ -60 +56 @@
+-        height: MC.ControlMetrics.northPill
++        height: pillHeight
+```
+
+<!-- Scene/SceneToolbar.qml -->
+### Scene/SceneToolbar.qml
+
+Comandi della vista 3D e indicatore del nord di Meridiana. Il programma registra azioni e testi, il kit disegna i controlli.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/View3D/SceneToolbar.qml
++++ Scene/SceneToolbar.qml
+@@ -3 +2,0 @@
+-import QtQuick.Dialogs as D
+@@ -7 +6,3 @@
+-Rectangle {
++// Register commands once. A host passes a list of {name, command, shown?}
++// in viewing order, with null for a divider and models for the remove menu.
++M.Surface {
+@@ -10,8 +11,5 @@
+-    required property var viewport
+-    property bool showViews: false
+-    property bool orthographic: false
+-    signal homeRequested()
+-    signal orthographicRequested(bool enabled)
+-    signal fitRequested()
+-    signal setHomeRequested()
+-    signal viewRequested(string mode)
++    surfaceKind: "view"
++    maskContent: false
++    color: Theme.colors.panel
++    property var actions: []
++    signal removeRequested(int index)
+@@ -21,12 +19 @@
+-    color: Theme.colors.panel
+-    border.color: Theme.colors.line
+-    radius: Theme.radius.CONTROL
+-    D.FileDialog {
+-        id: picker
+-        title: qsTr("Open IFC")
+-        fileMode: D.FileDialog.OpenFiles
+-        nameFilters: ["IFC (*.ifc *.IFC *.ifczip *.IFCZIP *.ifcZIP)"]
+-        onAccepted: { for (const url of selectedFiles) root.viewport.inspector.openFile(url) }
+-    }
+-    // As the phase toolbar: scroll horizontally when the view cannot hold the row.
+-    M.HorizontalStrip {
++    HorizontalStrip {
+@@ -46,26 +33,48 @@
+-            Row {
+-                visible: root.showViews; spacing: 1
+-                ViewButton { iconName: "plan"; tip: qsTr("Plan"); onClicked: root.viewRequested("plan") }
+-                ViewButton { iconName: "3d"; tip: qsTr("3D"); checked: true; onClicked: root.viewRequested("3d") }
+-                ViewButton { iconName: "both"; tip: qsTr("Side by side"); onClicked: root.viewRequested("both") }
+-                Rectangle { width: 1; height: 16; color: Theme.colors.line; anchors.verticalCenter: parent.verticalCenter }
+-            }
+-            ViewButton {
+-                objectName: "openIfc"; iconName: "folder-open"; tip: qsTr("Open IFC")
+-                visible: root.viewport.ifcViewer
+-                onClicked: picker.open()
+-            }
+-            ViewButton {
+-                objectName: "removeIfc"; iconName: "x"; tip: qsTr("Remove")
+-                visible: root.viewport.ifcViewer && root.viewport.inspector.models.length > 0
+-                enabled: !root.viewport.inspector.loading
+-                menu: M.Menu {
+-                    id: removeMenu
+-                    Instantiator {
+-                        model: root.viewport.inspector.models
+-                        delegate: M.MenuItem {
+-                            required property int index
+-                            required property string modelData
+-                            objectName: "removeIfc" + index
+-                            text: modelData
+-                            onTriggered: root.viewport.inspector.removeModel(index)
++            Repeater {
++                model: root.actions
++                Loader {
++                    id: entry
++                    required property var modelData
++                    active: modelData?.shown !== false
++                    visible: active
++                    anchors.verticalCenter: parent.verticalCenter
++                    sourceComponent: modelData ? tool : rule
++                    Component {
++                        id: rule
++                        Rectangle { width: Theme.line.HAIR; height: Theme.icon.CONTROL; color: Theme.colors.line }
++                    }
++                    Component {
++                        id: tool
++                        M.ToolButton {
++                            readonly property var command: entry.modelData.command
++                            objectName: entry.modelData.name
++                            compact: true
++                            focusPolicy: Qt.NoFocus
++                            implicitWidth: M.ControlMetrics.viewPlainWidth
++                            iconName: command.currentIcon
++                            text: command.text
++                            Accessible.name: text
++                            tip: text + (command.shortcut ? " (" + command.shortcut + ")" : "")
++                            enabled: command.enabled
++                            active: command.checked
++                            menu: menuLoader.item
++                            onClicked: if (!menu) command.trigger()
++                            Loader {
++                                id: menuLoader
++                                active: !!entry.modelData.models
++                                sourceComponent: M.Menu {
++                                    id: removeMenu
++                                    Instantiator {
++                                        model: entry.modelData.models || []
++                                        delegate: M.MenuItem {
++                                            required property int index
++                                            required property string modelData
++                                            objectName: "removeIfc" + index
++                                            text: modelData
++                                            onTriggered: root.removeRequested(index)
++                                        }
++                                        onObjectAdded: (index, item) => removeMenu.insertItem(index, item)
++                                        onObjectRemoved: (index, item) => removeMenu.removeItem(item)
++                                    }
++                                }
++                            }
+@@ -73,2 +81,0 @@
+-                        onObjectAdded: (index, item) => removeMenu.insertItem(index, item)
+-                        onObjectRemoved: (index, item) => removeMenu.removeItem(item)
+@@ -78,48 +84,0 @@
+-            ViewButton {
+-                objectName: "stopIfc"; iconName: "stop"; tip: qsTr("Cancel IFC loading")
+-                visible: root.viewport.ifcViewer && root.viewport.inspector.loading
+-                onClicked: root.viewport.inspector.cancel()
+-            }
+-            ViewButton {
+-                objectName: "inspectIfc"; iconName: "info"; tip: qsTr("IFC properties")
+-                visible: !root.viewport.ifcViewer && root.viewport.sceneBackend.hasIfcContext
+-                checkable: true; checked: root.viewport.inspectIfc
+-                onClicked: root.viewport.inspectIfc = !root.viewport.inspectIfc
+-            }
+-            ViewButton { objectName: "sceneHome"; iconName: "house"; tip: qsTr("Go to Home") + " (Home)"; onClicked: root.homeRequested() }
+-            ViewButton {
+-                objectName: "sceneParallel"; iconName: "parallel"; tip: qsTr("Parallel projection")
+-                checkable: true; checked: root.orthographic
+-                // State belongs to the camera, including changes made outside this button.
+-                onClicked: root.orthographicRequested(!root.orthographic)
+-            }
+-            ViewButton { objectName: "sceneFit"; iconName: "fit"; tip: qsTr("Fit to the drawing") + " (F)"; onClicked: root.fitRequested() }
+-            ViewButton { objectName: "sceneSetHome"; iconName: "pin"; tip: qsTr("Set this view as Home"); onClicked: root.setHomeRequested() }
+-            Rectangle { width: 1; height: 16; color: Theme.colors.line; anchors.verticalCenter: parent.verticalCenter }
+-            ViewButton {
+-                objectName: "sectionToggle"; iconName: "section_toggle"; tip: qsTr("Section box")
+-                enabled: root.viewport.sectionBox.available; checkable: true
+-                checked: root.viewport.sectionBox.active
+-                onClicked: root.viewport.requestCommand("section_toggle")
+-            }
+-            ViewButton {
+-                objectName: "sectionRotate"; iconName: "section_rotate"
+-                tip: qsTr("Rotate section box by dragging in the view")
+-                visible: root.viewport.sectionBox.active
+-                checkable: true; checked: root.viewport.sectionTool === "rotate"
+-                onClicked: root.viewport.startSectionTool("rotate")
+-            }
+-            ViewButton {
+-                objectName: "sectionAlign"; iconName: "section_align"
+-                tip: qsTr("Align section box to an IFC face")
+-                visible: root.viewport.sectionBox.active && root.viewport.sceneBackend.hasIfcContext
+-                checkable: true; checked: root.viewport.sectionTool === "align"
+-                onClicked: root.viewport.startSectionTool("align")
+-            }
+-            ViewButton {
+-                objectName: "sectionReset"; iconName: "section_reset"; tip: qsTr("Reset section box")
+-                enabled: root.viewport.sectionBox.changed
+-                onClicked: root.viewport.requestCommand("section_reset")
+-            }
+-            ViewButton { objectName: "sceneZoomIn"; iconName: "zoom_in"; tip: root.viewport.sceneBackend.viewTips.zoomIn; onClicked: root.viewport.requestCommand("zoom_in") }
+-            ViewButton { objectName: "sceneZoomOut"; iconName: "zoom_out"; tip: root.viewport.sceneBackend.viewTips.zoomOut; onClicked: root.viewport.requestCommand("zoom_out") }
+```
+
+<!-- Controls/ReadableText.qml -->
+### Controls/ReadableText.qml
+
+Riserva la selezione con trascinamento ai testi che la richiedono.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/ReadableText.qml
++++ Controls/ReadableText.qml
+@@ -23,0 +24,4 @@
++    PointHandler {
++        acceptedButtons: Qt.LeftButton
++        onActiveChanged: dragGrip.track(root, active, Qt.IBeamCursor)
++    }
+```
+
+<!-- Controls/Slider.qml -->
+### Controls/Slider.qml
+
+16/12/2026. La manopola usa la presa di Casa fino al rilascio.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/Slider.qml
++++ Controls/Slider.qml
+@@ -5,0 +6 @@
++    onPressedChanged: dragGrip.track(this, pressed, Qt.ArrowCursor)
+```
+
+<!-- Controls/DatePicker.qml -->
+### Controls/DatePicker.qml
+
+Calendario di Meridiana separato dalla vista solare. Mese, anno e giorno del campo sono forniti da chi lo apre.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/View3D/SunBar.qml
++++ Controls/DatePicker.qml
+@@ -3 +2,0 @@
+-import QtQuick.Controls.Basic as Basic
+@@ -6 +4,0 @@
+-import Casa.Controls as M
+@@ -8,47 +6,22 @@
+-Rectangle {
+-    id: root
+-    objectName: "sunBar"
+-    required property var backend
+-    property var sun: backend.sunData
+-    property bool playing: false
+-    property color surfaceColor: Theme.colors.window
+-    // R555 (Daniel 13/11/2026: «in una vista stretta il testo dell'altezza del sole va sotto il pulsante col sole»):
+-    // one rule for the whole row. Every control is `row` tall with the same air above and below; the sides keep
+-    // `side`. What does not fit gives way in one order: the sun's text gets shorter (elided, the whole sentence in
+-    // its tooltip), then goes, then the clock goes (the slider's tooltip then says both), then the slider gets
+-    // shorter than its least; the play button, the day and the sun's button stay.
+-    readonly property real row: Math.max(Theme.size.CONTROL, Math.ceil(Theme.measureText("00:00").height) + 2 * Theme.space.XS)
+-    readonly property real air: Theme.space.XS
+-    // Daniel 14/11/2026 (R555, 6: «non avesse bordo basso così alto e fosse uguale al suo bordo alto verso la vista 3d»):
+-    // what lies under the bar in its own ground (the frame's room under the 3D, View3DHost) is room below it too, so
+-    // the same goes above it: the controls stand as far from the 3D drawing as from the frame's edge
+-    property real roomBelow: 0
+-    readonly property real airAbove: air + roomBelow
+-    readonly property real side: Theme.space.M
+-    readonly property real gap: Theme.space.M
+-    readonly property real square: M.ControlMetrics.viewButton
+-    // the slider's least: three of the bar's squares, room for the handle to travel
+-    readonly property real sliderLeast: 3 * square
+-    readonly property real clockWidth: Math.ceil(Theme.measureText("00:00").width) + Theme.space.XS
+-    // the widest the sun's text can be, so that playing the day does not move the bar
+-    readonly property real textFull: Math.ceil(Math.max(Theme.measureText(qsTr("h 88,8° · az -188,8°")).width,
+-                                                        Theme.measureText(qsTr("sun below the horizon")).width)) + Theme.space.XS
+-    // below this the text says too little to be worth its room: the height alone and the ellipsis
+-    readonly property real textLeast: Math.ceil(Theme.measureText("h 88,8°…").width)
+-    // what is left once the play button, the day, the slider at its least, the sun's button and their gaps are in
+-    readonly property real spare: width - 2 * side - (2 * square + dayWidth + sliderLeast + 3 * gap)
+-    readonly property bool clockShown: spare >= gap + clockWidth
+-    readonly property real textRoom: spare - (clockShown ? gap + clockWidth : 0) - gap
+-    readonly property bool textShown: clockShown && textRoom >= textLeast
+-    readonly property real textWidth: textShown ? Math.floor(Math.min(textFull, textRoom)) : 0
+-    // the day keeps the width of its longest month (the day button's own line)
+-    readonly property real dayWidth: day.Layout.preferredWidth
+-    implicitHeight: row + airAbove + air
+-    color: surfaceColor
+-    // R688 (Daniel 16/11/2026): the slider in minutes, so a drag is fine and smooth; the wheel moves ten minutes a
+-    // notch, as the play button steps
+-    // The wheel writes the slider's value from here, which cuts its binding to the sun: once the hour is told, the
+-    // binding comes back, or Play, another day or another project would no longer move the knob (Daniel 17/11/2026)
+-    function commitHour() {
+-        backend.setSun(sun.year, sun.month, sun.day, hour.value / 60)
+-        hour.value = Qt.binding(function() { return Math.round(root.sun.hour * 60) })
++// Meridiana's sun calendar, independent of the scene and of the date format in the document.
++Popup {
++    id: calendar
++    focus: true
++    align: "end"
++    property date selected: new Date(NaN)
++    property int month
++    property int year
++    signal picked(date day)
++    readonly property real unit: Math.max(Theme.size.CONTROL,
++        Math.ceil(Math.max(...Array.from({length: 7}, (_, d) =>
++            Theme.measureText(Qt.locale().dayName(d, Locale.ShortFormat)).width))) + Theme.space.XL)
++    width: 7 * unit + 2 * padding
++    height: 8 * Theme.size.CONTROL + 2 * padding
++    padding: Theme.space.XS
++
++    function showDate(date) {
++        selected = date
++        const base = isNaN(date.getTime()) ? new Date() : date
++        month = base.getMonth()
++        year = base.getFullYear()
++        open()
+@@ -56,10 +29,4 @@
+-    // Daniel 17/11/2026: ten minutes, not one («al minuto è troppo granulare»). A touchpad sends fractions of a
+-    // notch: they add up until they make ten minutes
+-    property real wheelCarry: 0
+-    function wheelHour(event) {
+-        wheelCarry += (event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x) / 120 * 10
+-        var steps = wheelCarry > 0 ? Math.floor(wheelCarry / 10) : Math.ceil(wheelCarry / 10)
+-        if (steps === 0) return
+-        wheelCarry -= steps * 10
+-        hour.value = Math.max(hour.from, Math.min(hour.to, Math.round(hour.value / 10) * 10 + steps * 10))
+-        if (!sunRest.running) sunRest.start()
++    function turn(delta) {
++        const d = new Date(year, month + delta, 1)
++        month = d.getMonth()
++        year = d.getFullYear()
+@@ -67,15 +34,44 @@
+-    onVisibleChanged: if (!visible) playing = false
+-    onPlayingChanged: backend.playSun(playing)
+-    Timer { interval: 80; running: root.playing && root.visible && root.enabled; repeat: true; onTriggered: root.backend.stepSun() }
+-    Timer { id: sunRest; interval: 80; onTriggered: root.commitHour() }
+-    RowLayout {
+-        id: line
+-        objectName: "sunRow"
+-        anchors.fill: parent
+-        anchors.leftMargin: root.side; anchors.rightMargin: root.side; anchors.topMargin: root.airAbove; anchors.bottomMargin: root.air
+-        spacing: root.gap
+-        ViewButton {
+-            objectName: "sunPlay"; iconName: root.playing ? "pause" : "play"; checkable: true; checked: root.playing
+-            Layout.preferredWidth: root.square; Layout.minimumWidth: root.square; Layout.preferredHeight: root.row
+-            tip: qsTr("Play the day: the sun from dawn to sunset, ten minutes a step")
+-            onClicked: root.playing = checked
++    onAboutToHide: yearEdit.visible = false
++    contentItem: ColumnLayout {
++        spacing: Theme.space.XXS
++        RowLayout {
++            spacing: 0
++            Button {
++                objectName: "calendarPrevious"
++                flat: true; Layout.preferredWidth: Theme.size.CONTROL
++                contentItem: Item { Chevron { anchors.centerIn: parent; rotation: 90 } }
++                tip: Theme.tr("Previous month")
++                onClicked: calendar.turn(-1)
++            }
++            Button {
++                text: Qt.locale().standaloneMonthName(calendar.month)
++                font.weight: Font.Normal; flat: true
++                Layout.fillWidth: true
++                menu: months
++            }
++            Button {
++                text: calendar.year; flat: true; visible: !yearEdit.visible
++                font.weight: Font.Normal; Layout.preferredWidth: 2 * calendar.unit
++                onClicked: {
++                    yearEdit.text = calendar.year
++                    yearEdit.visible = true
++                    yearEdit.forceActiveFocus()
++                    yearEdit.selectAll()
++                }
++            }
++            TextField {
++                id: yearEdit
++                visible: false; Layout.preferredWidth: 2 * calendar.unit
++                validator: IntValidator { bottom: 100; top: 9999 }
++                onCommitRequested: {
++                    if (acceptableInput) calendar.year = Number(text)
++                    visible = false
++                }
++            }
++            Button {
++                objectName: "calendarNext"
++                flat: true; Layout.preferredWidth: Theme.size.CONTROL
++                contentItem: Item { Chevron { anchors.centerIn: parent; rotation: -90 } }
++                tip: Theme.tr("Next month")
++                onClicked: calendar.turn(1)
++            }
+@@ -83,11 +79,5 @@
+-        M.Button {
+-            id: day
+-            objectName: "sunDay"
+-            Layout.preferredWidth: Math.round(Math.max(...Array.from({length:12}, (_,m) => Theme.measureText("28 " + Qt.locale().monthName(m, Locale.ShortFormat)).width))) + 42
+-            Layout.minimumWidth: Layout.preferredWidth
+-            Layout.preferredHeight: root.row
+-            tip: qsTr("The day of the year")
+-            text: new Date(root.sun.year,root.sun.month-1,root.sun.day).toLocaleDateString(Qt.locale(), "d MMM")
+-            contentItem: Item {
+-                M.Label { text: day.text; anchors.verticalCenter: parent.verticalCenter }
+-                M.Arrow { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; active: day.hovered }
++        T.DayOfWeekRow {
++            locale: Qt.locale(); Layout.fillWidth: true
++            delegate: Label {
++                required property string shortName
++                text: shortName; horizontalAlignment: Text.AlignHCenter; color: Theme.colors.muted
+@@ -95,3 +84,0 @@
+-            onClicked: { calendar.month = root.sun.month-1; calendar.year=root.sun.year; calendar.open() }
+-            Keys.onUpPressed: root.backend.shiftSunDay(1)
+-            Keys.onDownPressed: root.backend.shiftSunDay(-1)
+@@ -99,15 +86,20 @@
+-        Basic.Slider {
+-            id: hour; objectName: "sunHour"
+-            // the only one that still gets shorter once the text and the clock have gone
+-            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: root.sliderLeast; Layout.preferredHeight: root.row
+-            // the drag runs smooth and rests on the nearest ten minutes when the knob is let go
+-            from: 0; to: 1430; stepSize: 10; value: Math.round(root.sun.hour * 60); snapMode: T.Slider.SnapOnRelease
+-            padding: 0
+-            wheelEnabled: false
+-            WheelHandler { objectName: "sunHourWheel"; onWheel: function(event) { root.wheelHour(event) } }
+-            onMoved: { if (!pressed) root.commitHour(); else if (!sunRest.running) sunRest.start() }
+-            onPressedChanged: if (!pressed) { sunRest.stop(); root.commitHour() }
+-            background: Rectangle {
+-                x: hour.leftPadding; y: (hour.height-height)/2; width: hour.availableWidth; height: 4; radius: 2
+-                color: Theme.colors.line
+-                Rectangle { width: hour.visualPosition * parent.width; height: 4; radius: 2; color: Theme.colors.muted }
++        T.MonthGrid {
++            month: calendar.month; year: calendar.year; locale: Qt.locale()
++            spacing: 0; padding: 0
++            Layout.fillWidth: true; Layout.fillHeight: true
++            delegate: Item {
++                required property var model
++                objectName: model.month === calendar.month ? "calendarDay" + model.day : ""
++                readonly property bool chosen: model.day === calendar.selected.getDate()
++                    && model.month === calendar.selected.getMonth() && model.year === calendar.selected.getFullYear()
++                Rectangle {
++                    anchors.fill: parent; anchors.margins: Theme.space.XXS
++                    radius: Theme.radius.INNER
++                    color: cellHover.hovered ? Theme.colors.hover : parent.chosen ? Theme.colors.line : "transparent"
++                    border.width: model.today ? Theme.line.HAIR : 0; border.color: Theme.colors.line
++                }
++                HoverHandler { id: cellHover }
++                Label {
++                    anchors.centerIn: parent; text: model.day
++                    color: model.month === calendar.month ? Theme.colors.text : Theme.colors.muted
++                }
+@@ -115,28 +107 @@
+-            handle: Rectangle {
+-                x: hour.visualPosition * (hour.width-width); y: (hour.height-height)/2
+-                width: 16; height: 16; radius: 8; color: Theme.colors.card
+-                border.color: hour.hovered ? Theme.colors.text2 : Theme.colors.field_line
+-            }
+-            hoverEnabled: true
+-            // with the sun's text gone, the slider says it whole (the hour, the clock and where the sun is)
+-            M.ToolTip { parent: hour; text: root.textShown ? qsTr("The hour on the site's clock") : root.sun.description; visible: hour.hovered }
+-        }
+-        M.CopyLabel { objectName: "sunClock"; visible: root.clockShown
+-            Layout.preferredWidth: root.clockWidth; Layout.minimumWidth: root.clockWidth; Layout.fillHeight: true
+-            verticalAlignment: Text.AlignVCenter; text: root.sun.clock }
+-        M.CopyLabel {
+-            id: shortText; objectName: "sunPosition"
+-            visible: root.textShown
+-            Layout.preferredWidth: root.textWidth; Layout.minimumWidth: root.textWidth; Layout.maximumWidth: root.textWidth
+-            Layout.fillHeight: true; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+-            text: root.sun.short
+-            copyText: root.sun.description || text
+-            textActions.description: root.sun.description || ""
+-            MouseArea { id: shortHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+-            M.ToolTip { parent: shortText; pressed: shortHover.pressed; text: root.sun.description; visible: shortHover.containsMouse }
+-        }
+-        ViewButton {
+-            objectName: "sunDesign"; iconName: "sun"
+-            Layout.preferredWidth: root.square; Layout.minimumWidth: root.square; Layout.preferredHeight: root.row
+-            tip: qsTr("Back to the day and the solar noon the row pitch is computed with")
+-            onClicked: root.backend.designSun()
++            onClicked: date => { calendar.close(); calendar.picked(date) }
+@@ -145,55 +110,8 @@
+-    // R21-F2: the calendar is the common popup, hung over the day's button (`above`), the frame and the opening of the menus
+-    M.Popup {
+-        id: calendar
+-        objectName: "sunCalendar"
+-        focus: true
+-        parent: day
+-        above: true
+-        property int month: 11
+-        property int year: 2026
+-        width: 7 * (Math.round(Math.max(...Array.from({length:7},(_,d)=>Theme.measureText(Qt.locale().dayName(d,Locale.ShortFormat)).width)))+16) + 8
+-        height: 224; padding: 4
+-        function turn(delta) { let d = new Date(year,month+delta,1); month=d.getMonth();year=d.getFullYear() }
+-        contentItem: ColumnLayout {
+-            spacing: Theme.space.XXS
+-            RowLayout {
+-                Layout.topMargin: 2
+-                spacing: 0
+-                ViewButton { iconName: "chevron-left"; tip: qsTr("Previous month"); onClicked: calendar.turn(-1) }
+-                Item { Layout.fillWidth: true }
+-                M.Button { text: Qt.locale().standaloneMonthName(calendar.month); flat: true; Layout.preferredWidth: 87
+-                    font.weight: Font.Normal
+-                    menu: months }
+-                M.Button { text: calendar.year; flat: true; visible: !yearEdit.visible; Layout.preferredWidth: 88
+-                    font.weight: Font.Normal
+-                    onClicked: { yearEdit.visible=true; yearEdit.forceActiveFocus(); yearEdit.selectAll() } }
+-                M.TextField { id: yearEdit; visible: false; text: calendar.year; Layout.preferredWidth: 88
+-                    validator: IntValidator { bottom: 1900; top: 2100 }
+-                    onCommitRequested: { if (acceptableInput) calendar.year=Number(text); visible=false } }
+-                Item { Layout.fillWidth: true }
+-                ViewButton { iconName: "chevron-right"; tip: qsTr("Next month"); onClicked: calendar.turn(1) }
+-            }
+-            T.DayOfWeekRow { locale: Qt.locale(); Layout.fillWidth: true
+-                delegate: M.Label { required property string shortName; text: shortName; horizontalAlignment: Text.AlignHCenter; color: Theme.colors.muted } }
+-            T.MonthGrid {
+-                id: grid; month: calendar.month; year: calendar.year; locale: Qt.locale()
+-                spacing: 0; padding: 0
+-                Layout.fillWidth: true; Layout.fillHeight: true
+-                Layout.bottomMargin: 6
+-                delegate: Item {
+-                    required property var model
+-                    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Theme.radius.INNER
+-                        color: model.day===root.sun.day && model.month===root.sun.month-1 && model.year===root.sun.year ? Theme.colors.line : "transparent"
+-                        border.width: model.today ? 1 : 0; border.color: Theme.colors.line }
+-                    HoverHandler { id: cellHover }
+-                    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Theme.radius.INNER
+-                        visible: cellHover.hovered; color: Theme.colors.hover }
+-                    M.Label { anchors.centerIn: parent; text: model.day; color: model.month===calendar.month ? Theme.colors.text : Theme.colors.muted }
+-                }
+-                onClicked: date => { root.backend.setSun(date.getFullYear(),date.getMonth()+1,date.getDate(),root.sun.hour); calendar.close() }
+-            }
+-        }
+-        M.Menu { id: months
+-            Repeater { model: 12
+-                M.MenuItem { required property int index; text: Qt.locale().standaloneMonthName(index)
+-                    onTriggered: calendar.month=index }
++    Menu {
++        id: months
++        Repeater {
++            model: 12
++            MenuItem {
++                required property int index
++                text: Qt.locale().standaloneMonthName(index)
++                onTriggered: calendar.month = index
+```
+
+<!-- Controls/InlineField.qml -->
+### Controls/InlineField.qml
+
+Lo stesso testo cresce nella riga senza cambiare posizione. Esc ripristina il valore, Invio e Tab chiedono conferma. Il campo data apre il calendario.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/TextArea.qml
++++ Controls/InlineField.qml
+@@ -2,2 +1,0 @@
+-import QtQuick.Controls as C
+-import QtQuick.Templates as T
+@@ -6,5 +4,2 @@
+-// R21-F2: the field of many lines, on M.TextField's metrics (its ground, its radius, its focus and hover borders, its
+-// paddings, its colours and its placeholder); `bare` draws no ground, for a long text read in a page (a manual, a
+-// preview, a command to copy). It grows with its text; a page that must keep it in a given room puts it in an
+-// M.ScrollPage, with `follow` so the page keeps the cursor in view while one writes.
+-T.TextArea {
++// Keep the same text document, first baseline and frame while reading, selecting and writing.
++TextArea {
+@@ -12,40 +7,75 @@
+-    property alias textActions: textCommands
+-    TextActions { id: textCommands; editor: root }
+-    function handleTextKey(event) { if (textKeys.handle(event)) C.ContextMenu.menu.popup(root, 0, root.height) }
+-    TextKeys { id: textKeys; editor: root; actions: textCommands; enabled: root.textKeysEnabled }
+-    property bool textKeysEnabled: true
+-    Keys.forwardTo: [textKeys]
+-
+-    C.ContextMenu.menu: TextMenu { actions: textCommands }
+-    function openTextMenu(x, y) { const menu = C.ContextMenu.menu; if (!menu.visible) menu.popup(root, x, y) }
+-    onPressAndHold: event => root.openTextMenu(event.x, event.y)
+-
+-    Loader { active: textCommands.pasteError !== ""
+-        sourceComponent: ToolTip { parent: root; text: textCommands.pasteError; visible: root.hovered } }
+-    property bool invalid: false
+-    property bool bare: false
+-    implicitWidth: Theme.size.READING / 2
+-    implicitHeight: Math.max(bare ? 0 : Theme.size.CONTROL, contentHeight + topPadding + bottomPadding)
+-    padding: Theme.space.M
+-    leftPadding: bare ? 0 : padding + 2
+-    rightPadding: bare ? 0 : padding + 2
+-    topPadding: bare ? 0 : Theme.space.XS
+-    bottomPadding: bare ? 0 : Theme.space.XS
+-    font.family: Theme.fontFamily
+-    font.pixelSize: Theme.text.body.size
+-    color: enabled ? Theme.colors.text : Theme.disabledText
+-    selectionColor: Theme.colors.select_bg
+-    selectedTextColor: Theme.colors.select_fg
+-    placeholderTextColor: Theme.colors.muted
+-    wrapMode: TextEdit.Wrap
+-    selectByMouse: true
+-    selectByKeyboard: true
+-    persistentSelection: textCommands.menuActive
+-    hoverEnabled: true
+-    renderType: TextEdit.NativeRendering
+-    focusPolicy: readOnly ? Qt.ClickFocus : Qt.StrongFocus
+-    Label { x: root.leftPadding; y: root.topPadding; width: root.availableWidth
+-        text: root.placeholderText; color: root.placeholderTextColor; visible: !root.length && !root.preeditText; wrapMode: Text.Wrap }
+-    background: Rectangle { visible: !root.bare; color: Theme.colors.field; radius: Theme.radius.CONTROL
+-        border.width: Theme.focusRing(root) ? Theme.line.FOCUS : Theme.line.HAIR
+-        border.color: !root.enabled ? "transparent" : (root.invalid || textCommands.pasteError !== "") ? Theme.colors.danger : Theme.focusRing(root) ? Theme.colors.focus : root.hovered ? Theme.colors.field_line : "transparent" }
++    property string value: ""
++    property bool writable: true
++    property bool multiline: false
++    property bool numeric: false
++    property string dateFormat: ""
++    readonly property bool dated: dateFormat !== ""
++    signal submitted(string draft, int step)
++    signal cancelled()
++    signal started()
++    readOnly: !writable
++    text: value
++    horizontalAlignment: numeric ? TextEdit.AlignRight : TextEdit.AlignLeft
++    font.features: numeric || dated ? ({"tnum": 1}) : ({})
++    leftPadding: ControlMetrics.fieldInset
++    rightPadding: leftPadding + (dated ? Theme.size.CONTROL : 0)
++    FontMetrics { id: metrics; font: root.font }
++    topPadding: ControlMetrics.textBaseline(Theme.size.CONTROL, metrics, Screen.devicePixelRatio) - metrics.ascent
++    bottomPadding: Theme.space.XS
++    framed: writable
++    bare: !writable
++    implicitHeight: Math.max(Theme.size.CONTROL, contentHeight + topPadding + bottomPadding)
++    onActiveFocusChanged: {
++        if (activeFocus && writable) {
++            started()
++            if (numeric || focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)
++                selectAll()
++        }
++    }
++    function reset() {
++        text = Qt.binding(() => root.value)
++        deselect()
++        focus = false
++    }
++    function handles(event) {
++        if (!writable || textActions.menuActive || textActions.closingMenu) return false
++        if ([Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key)) return true
++        return [Qt.Key_Return, Qt.Key_Enter].includes(event.key)
++            && !(multiline && (event.modifiers & Qt.ShiftModifier))
++    }
++    Keys.onShortcutOverride: event => { if (handles(event)) event.accepted = true }
++    Keys.onPressed: event => {
++        if (!handles(event)) return
++        event.accepted = true
++        if (event.key === Qt.Key_Escape) {
++            reset()
++            cancelled()
++        } else {
++            const step = event.key === Qt.Key_Backtab ? -1 : event.key === Qt.Key_Tab ? 1 : 0
++            submitted(text, step)
++        }
++    }
++    Button {
++        id: choose
++        objectName: root.objectName + ":calendar"
++        visible: root.dated && root.writable
++        width: Theme.size.CONTROL; height: width
++        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
++        flat: true
++        tip: Theme.tr("Choose a date")
++        Accessible.name: tip
++        contentItem: Item { Arrow { anchors.centerIn: parent; active: choose.hovered } }
++        onClicked: {
++            root.forceActiveFocus(Qt.MouseFocusReason)
++            if (!picker.active) picker.active = true
++            picker.item.showDate(Date.fromLocaleDateString(Qt.locale(), root.text, root.dateFormat))
++        }
++        Loader {
++            id: picker
++            active: false
++            sourceComponent: DatePicker {
++                parent: choose
++                onPicked: day => root.submitted(day.toLocaleDateString(Qt.locale(), root.dateFormat), 0)
++            }
++        }
++    }
+```
+
+<!-- Controls/Segments.qml -->
+### Controls/Segments.qml
+
+Le linguette possono crescere su più righe nelle schede strette, mantenendo il margine comune del modello.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/Segments.qml
++++ Controls/Segments.qml
+@@ -9,0 +10,2 @@
++    property bool wrapLabels: false
++    readonly property bool wrapping: wrapLabels && availableWidth < naturalWidth
+@@ -12,0 +15,6 @@
++    // Keep whole words where they fit. Share only the remaining space between captions.
++    readonly property var wordWidths: !wrapping ? [] : model.map(entry => {
++        const words = (typeof entry === "string" ? entry : entry.text).split(/\s+/)
++        return Math.ceil(Math.max(...words.map(word => Theme.measureText(word, "control").width))) + 2 * Theme.space.S
++    })
++    readonly property real wordWidth: wordWidths.reduce((sum, width) => sum + width, 0)
+@@ -15 +23,10 @@
+-    implicitHeight: Theme.size.CHIP + 2 * padding
++    implicitHeight: {
++        let line = Theme.size.CHIP
++        if (wrapping) {
++            for (let i = 0; i < choices.count; ++i) {
++                const button = choices.itemAt(i)
++                if (button) line = Math.max(line, button.implicitContentHeight + 2 * button.padding)
++            }
++        }
++        return line + 2 * padding
++    }
+@@ -22,0 +40,3 @@
++        if (wrapping && wordWidth <= availableWidth && wordWidth < naturalWidth)
++            return wordWidths[index] + (segmentWidths[index] - wordWidths[index])
++                * (availableWidth - wordWidth) / (naturalWidth - wordWidth)
+@@ -57 +77,2 @@
+-                        elide: Text.ElideRight }
++                        wrapMode: root.wrapping ? Text.Wrap : Text.NoWrap
++                        elide: root.wrapping ? Text.ElideNone : Text.ElideRight }
+```
+
+<!-- Controls/TextArea.qml -->
+### Controls/TextArea.qml
+
+Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). L'elemento ha il suo `ContextTap`, che apre lo stesso menu con il tasto destro; `C.ContextMenu` resta per la tastiera. Prova: `tests/casa/test_context_tap.py`.
+
+ Cornice stabile per i campi modificabili in linea.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/TextArea.qml
++++ Controls/TextArea.qml
+@@ -21,0 +22 @@
++    ContextTap { onRequested: position => root.openTextMenu(position.x, position.y) }
+@@ -26,0 +28,2 @@
++    property bool framed: false
++    readonly property bool ring: Theme.focusRing(root) || (framed && activeFocus)
+@@ -50,2 +53,2 @@
+-        border.width: Theme.focusRing(root) ? Theme.line.FOCUS : Theme.line.HAIR
+-        border.color: !root.enabled ? "transparent" : (root.invalid || textCommands.pasteError !== "") ? Theme.colors.danger : Theme.focusRing(root) ? Theme.colors.focus : root.hovered ? Theme.colors.field_line : "transparent" }
++        border.width: root.ring ? Theme.line.FOCUS : Theme.line.HAIR
++        border.color: !root.enabled ? "transparent" : (root.invalid || textCommands.pasteError !== "") ? Theme.colors.danger : root.ring ? Theme.colors.focus : root.framed || root.hovered ? Theme.colors.field_line : "transparent" }
+```
+
+<!-- Controls/Chevron.qml -->
+### Controls/Chevron.qml
+
+16/12/2026. La freccia delega a Icon l'allineamento agli assi dello schermo prima di ruotare il disegno. La correzione orizzontale di un mezzo pixel non sposta più la freccia in verticale.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/Chevron.qml
++++ Controls/Chevron.qml
+@@ -18,3 +17,0 @@
+-    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+-    readonly property point scene: { x; y; width; height; visible; parent && parent.x; parent && parent.y
+-                                     return mapToItem(null, 0, 0) }
+@@ -22,2 +19,2 @@
+-        x: ControlMetrics.pixelSnap(root.scene.x, (root.width - width) / 2, root.dpr)
+-        y: ControlMetrics.pixelSnap(root.scene.y, (root.height - height) / 2, root.dpr)
++        anchors.centerIn: parent
++        anchors.alignWhenCentered: false
+@@ -25 +22 @@
+-        rotation: -90 * (1 - root.progress)
++        imageRotation: -90 * (1 - root.progress)
+```
+
+<!-- Controls/TextSuggestions.qml -->
+### Controls/TextSuggestions.qml
+
+16/12/2026. Dal popup a elenco di Casa nasce il completamento facoltativo del testo libero. La scelta esplicita scrive nella bozza, mentre il campo mantiene il fuoco e i suoi comandi di conferma.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/ComboList.qml
++++ Controls/TextSuggestions.qml
+@@ -5,18 +5,15 @@
+-// R598: the list of M.ComboBox (its only user), made at the list's first opening and then kept: in a file of its own
+-// because Qt makes a ComboBox's deferred `popup` at once when it or one of its children has an id in the ComboBox's
+-// file. What is here was M.ComboBox's popup as it was, `combo` in place of the ComboBox's `root`.
+-Popup {
+-    id: list
+-    required property T.ComboBox combo
+-    enabled: combo.enabled
+-    onVisibleChanged: combo.listShown = visible
+-    // the entries shown: the indexes of the model (of `options`, only the ones whose label holds the search when
+-    // there is one). The list never takes the ComboBox's delegateModel: a delegate set on it from the list would be
+-    // the ComboBox's, and a null one leaves the ComboBox without entries (count 0).
+-    readonly property var shownIndexes: {
+-        if (!combo.hasOptions) return Array.from({length: combo.count}, (_, i) => i)
+-        const needle = combo.searchable ? search.text.toLocaleLowerCase() : ""
+-        const out = []
+-        for (let i = 0; i < combo.options.length; i++)
+-            if (!needle || String(combo.options[i].label).toLocaleLowerCase().indexOf(needle) >= 0) out.push(i)
+-        return out
++// A non-modal list beside a free text editor. Only choosing a row changes the draft.
++Item {
++    id: root
++    required property Item field
++    required property var source
++    signal chosen(string value)
++    readonly property Item hitItem: list.visible ? list.contentItem : null
++    property var result: ({options: [], variant: ""})
++
++    function refresh(query) {
++        result = source ? source.suggest(query) : {options: [], variant: ""}
++        choices.currentIndex = -1
++        if (!choices.count) list.close()
++        else if (!list.visible) list.open()
++        else list.place()
+@@ -24,6 +21,5 @@
+-    readonly property real naturalWidth: {
+-        const revision = Theme.revision
+-        let wanted = combo.width
+-        if (combo.hasOptions) { for (const option of combo.options) wanted = Math.max(wanted, Theme.measureText(option.label).width + Theme.space.XXL + Theme.space.XL) }
+-        else wanted = Math.max(wanted, combo.implicitContentWidth + 2 * combo.padding)
+-        return wanted
++    function choose(row) {
++        const value = row === 0 && result.variant ? result.variant
++            : result.options[row - (result.variant ? 1 : 0)]
++        chosen(value)
++        list.close()
+@@ -31,7 +27,19 @@
+-    width: Math.min(naturalWidth, ControlMetrics.menuWide, combo.Window.window ? combo.Window.window.width - 2 * margins : ControlMetrics.menuWide)
+-    height: Math.min(ControlMetrics.menuTall, choices.contentHeight + (search.visible ? search.height + Theme.space.S : 0) + topPadding + bottomPadding)
+-    onOpened: {
+-        search.text = ""
+-        choices.currentIndex = combo.hasOptions ? list.shownIndexes.indexOf(combo.indexOfOption(combo.value)) : combo.highlightedIndex
+-        if (choices.currentIndex >= 0) choices.positionViewAtIndex(choices.currentIndex, ListView.Contain)
+-        if (combo.searchable) search.forceActiveFocus(); else if (combo.hasOptions) choices.forceActiveFocus()
++    function handleKey(event) {
++        if (event.key === Qt.Key_Down && event.modifiers & Qt.AltModifier) {
++            refresh(field.text)
++            return true
++        }
++        if (!list.visible) return false
++        if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
++            const step = event.key === Qt.Key_Down ? 1 : -1
++            choices.currentIndex = Math.max(-1, Math.min(choices.count - 1, choices.currentIndex + step))
++            if (choices.currentIndex >= 0) choices.positionViewAtIndex(choices.currentIndex, ListView.Contain)
++            return true
++        }
++        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
++                && event.modifiers === Qt.NoModifier && choices.currentIndex >= 0) {
++            choose(choices.currentIndex)
++            return true
++        }
++        if (event.key === Qt.Key_Escape) list.close()
++        return false
+@@ -39,6 +47,6 @@
+-    contentItem: Column {
+-        spacing: Theme.space.S
+-        TextField { id: search; width: parent.width; height: visible ? implicitHeight : 0; visible: combo.searchable
+-            placeholderText: combo.searchHint
+-            Keys.onDownPressed: { choices.forceActiveFocus(); choices.currentIndex = 0 }
+-            onAccepted: if (choices.count === 1) choices.pickRow(0)
++    Keys.onPressed: event => { event.accepted = handleKey(event) }
++    Connections {
++        target: root.field
++        function onActiveFocusChanged() {
++            if (root.field?.activeFocus) root.refresh("")
++            else list.close()
+@@ -46 +54,14 @@
+-        ListView {
++        function onTextChanged() {
++            if (root.field?.activeFocus) root.refresh(root.field.text)
++        }
++    }
++    Component.onCompleted: if (field?.activeFocus) refresh("")
++    Popup {
++        id: list
++        objectName: "textSuggestions"
++        parent: root.field
++        focus: false
++        closePolicy: T.Popup.CloseOnPressOutsideParent
++        width: Math.min(ControlMetrics.menuWide, Math.max(Theme.size.READING / 2, parent.width))
++        height: Math.min(ControlMetrics.menuTall, choices.count * Theme.size.CONTROL + topPadding + bottomPadding)
++        contentItem: ListView {
+@@ -48,9 +69,16 @@
+-            width: parent.width
+-            height: list.availableHeight - (search.visible ? search.height + Theme.space.S : 0)
+-            clip: true; highlightMoveDuration: 0; keyNavigationEnabled: combo.hasOptions
+-            model: list.shownIndexes
+-            currentIndex: -1
+-            function pickRow(row) {
+-                if (row < 0 || row >= list.shownIndexes.length) return
+-                const option = combo.options[list.shownIndexes[row]]
+-                if (combo.isEnabled(option)) combo.pick(combo.valueOf(option))
++            clip: true
++            keyNavigationEnabled: false
++            highlightMoveDuration: 0
++            model: root.result.options.length + (root.result.variant ? 1 : 0)
++            delegate: MenuItem {
++                required property int index
++                readonly property bool equivalent: index === 0 && !!root.result.variant
++                objectName: "textSuggestion:" + index
++                text: equivalent ? root.source.variantLabel.arg(root.result.variant)
++                    : root.result.options[index - (root.result.variant ? 1 : 0)] || ""
++                width: ListView.view ? ListView.view.width : list.availableWidth
++                height: Theme.size.CONTROL
++                focusPolicy: Qt.NoFocus
++                textElide: Text.ElideRight
++                highlighted: choices.currentIndex === index
++                onClicked: root.choose(index)
+@@ -58,2 +85,0 @@
+-            delegate: optionEntry
+-            Keys.onReturnPressed: pickRow(currentIndex)
+@@ -63,9 +88,0 @@
+-    Component { id: optionEntry
+-        MenuItem { required property int modelData; required property int index
+-            readonly property var option: combo.hasOptions ? combo.options[modelData] : null
+-            width: ListView.view ? ListView.view.width : list.availableWidth
+-            text: option ? option.label : combo.textAt(modelData); enabled: !option || combo.isEnabled(option)
+-            checkable: true; checked: modelData === combo.currentIndex
+-            highlighted: combo.hasOptions ? choices.activeFocus && choices.currentIndex === index : combo.highlightedIndex === modelData
+-            onClicked: { if (option) combo.pick(combo.valueOf(option)); else { combo.currentIndex = modelData; combo.activated(modelData); list.close() } } }
+-    }
+```
+
+### Controls/ViewTools.qml
+
+Componente nuovo del kit (Meridiana 18/12/2026, Daniel 14/12: proposta A con la colonna di B, studio «vista-spazio»): gli strumenti sopra una vista stanno in alto a sinistra in riga finché la riga li contiene; altrimenti in colonna lungo il lato sinistro se la colonna ne mostra almeno uno in più; il resto va nel menu «…» con gruppi, spunte e menu propri. Il primo strumento resta fermo. Comandi, ordine e priorità restano dell'app (toolRank, toolGroup, toolPair, toolMenuOnly, toolToggle). Deriva dai pulsanti delle barre delle viste di Meridiana (ToolButton compatto).
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/ToolButton.qml
++++ Controls/ViewTools.qml
+@@ -3 +3,11 @@
+-Button {
++
++// The tools over a view (Meridiana's plan and 3D, Daniel 14/12/2026, study «vista-spazio»: A with B's column). At the
++// top left, in a row, as long as the row holds them; when it does not, in a column down the left side if the column
++// shows at least one tool more than the row would; what holds in neither goes in «…», in its groups and with its state.
++// The first tool never moves: the bar starts where the view puts it, and only its length changes.
++// The tools are the children, in their order. Each says how long it stays (`toolRank`: lower stays longer), the group
++// it belongs to (`toolGroup`: a hair parts two groups) and, when it only goes with others, their common name
++// (`toolPair`: the zoom's + and −, the three views). A tool hidden by itself (visible false) takes no room; a tool with
++// `toolMenuOnly` stands only in «…» (what the view has put away, e.g. the 3D's cube); `toolToggle`, a tool that is on
++// or off (its entry in «…» shows the check). A Loader stands for the tool it loads. `roomWidth` and `roomHeight` are the most the row and the column may take, the bar's frame included.
++Surface {
+@@ -5,20 +15,164 @@
+-    property string mode: "under"
+-    flat: true
+-    padding: compact ? 0 : ControlMetrics.toolPad
+-    topPadding: Theme.space.XXS
+-    bottomPadding: Theme.space.XXS
+-    focusPolicy: Qt.NoFocus
+-    implicitWidth: compact ? ControlMetrics.viewButton : mode === "icons" ? Theme.bar.ICON_WIDTH : mode === "under"
+-        ? Math.ceil(Math.max(Theme.bar.WORD_MIN, word.implicitWidth + Theme.bar.PAD) / Theme.bar.STEP.under) * Theme.bar.STEP.under
+-        : Math.ceil((word.implicitWidth + symbol.width + Theme.bar.WORD_GAP + Theme.bar.PAD) / Theme.bar.STEP.beside) * Theme.bar.STEP.beside
+-    implicitHeight: compact ? ControlMetrics.viewButton : mode === "under" ? symbol.height + word.implicitHeight + Theme.bar.PAD : Theme.bar.HEIGHT
+-    contentItem: Item {
+-        Icon { id: symbol; name: root.iconName; width: root.compact ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
+-            // QToolButton fixes the under-icon top and uses integral icon boxes.
+-            x: !root.compact && root.mode === "beside" ? 2 : Math.floor((parent.width-width)/2)
+-            y: !root.compact && root.mode === "under" ? 2 : Math.floor((parent.height-height)/2)
+-            color: root.enabled ? Theme.colors.text : Theme.disabledText }
+-        Label { id: word; text: root.text; textStyle: "secondary"; condensed: true; enabled: root.enabled
+-            visible: !root.compact && root.mode !== "icons"
+-            x: root.mode === "beside" ? symbol.width + Theme.bar.WORD_GAP : (parent.width-width)/2
+-            y: root.mode === "under" ? (parent.height-symbol.height-word.implicitHeight-Theme.space.XXS)/2 + symbol.height + Theme.space.XXS : (parent.height-height)/2 }
++    default property alias tools: holder.data
++    property real roomWidth: Number.POSITIVE_INFINITY
++    property real roomHeight: Number.POSITIVE_INFINITY
++    property string moreTip: ""
++    property string moreName: "viewMore"
++    readonly property real inset: Theme.space.XXS + Theme.line.HAIR
++    readonly property real gap: Theme.line.HAIR
++    readonly property real rule: Theme.line.HAIR
++    readonly property bool vertical: arrangement.vertical
++    readonly property var placed: arrangement.placed
++    readonly property var stowed: arrangement.stowed
++    readonly property Item moreButton: more
++    width: arrangement.width
++    height: arrangement.height
++    // the bar's frame is the kit's surface of a view's control (radius of a control, the theme's line); its content
++    // is cut by it (no mask needed for a bar), so the tools put away stand outside it and nothing reaches them
++    surfaceKind: "view"
++    fill: Theme.colors.panel
++    maskContent: false
++
++    function button(tool) { return tool && tool.item !== undefined && tool.item !== null ? tool.item : tool }
++    function stays(tool) { return tool && tool.toolRank !== undefined && tool.visible }
++    function along(tool, across) { return Math.ceil(across ? tool.implicitWidth : tool.implicitHeight) }
++    // the lengths of the tools kept, along the row (across) or the column: the frame, the tools, a hair between two
++    // tools and one more between two groups, and «…» when something is left out
++    function measure(units, kept, across, withMore) {
++        let total = 2 * root.inset, count = 0, previous = null
++        for (const unit of units) {
++            if (!kept.has(unit)) continue
++            for (const tool of unit.tools) {
++                if (previous) total += root.gap + (previous.toolGroup !== tool.toolGroup ? root.rule + root.gap : 0)
++                total += root.along(tool, across)
++                previous = tool
++                count++
++            }
++        }
++        if (withMore) total += (previous ? 2 * root.gap + root.rule : 0) + root.along(more, across)
++        return {total, count}
++    }
++    function best(units, ranked, room, across, menuOnly) {
++        for (let k = units.length; k >= 0; k--) {
++            const kept = new Set(ranked.slice(0, k))
++            const left = k < units.length || menuOnly
++            const size = measure(units, kept, across, left)
++            if (size.total <= room || k === 0) return {kept, count: size.count, left}
++        }
++    }
++    readonly property var arrangement: {
++        const tools = []
++        for (const child of holder.children) if (stays(child)) tools.push(child)
++        const units = [], menuOnly = []
++        for (const tool of tools) {
++            if (tool.toolMenuOnly) { menuOnly.push(tool); continue }
++            const last = units.length ? units[units.length - 1] : null
++            if (last && tool.toolPair && last.pair === tool.toolPair) {
++                last.tools.push(tool)
++                last.rank = Math.min(last.rank, tool.toolRank)
++            } else {
++                units.push({pair: tool.toolPair || "", rank: tool.toolRank, tools: [tool], order: units.length})
++            }
++        }
++        const ranked = units.slice().sort((a, b) => a.rank - b.rank || a.order - b.order)
++        const row = best(units, ranked, roomWidth, true, menuOnly.length > 0)
++        const column = best(units, ranked, roomHeight, false, menuOnly.length > 0)
++        const vertical = column.count > row.count
++        const chosen = vertical ? column : row
++        const placed = [], stowed = [], rules = []
++        let at = inset, previous = null, thickness = 0
++        for (const unit of units) {
++            for (const tool of unit.tools) {
++                if (!chosen.kept.has(unit)) { stowed.push(tool); continue }
++                if (previous) {
++                    at += gap
++                    if (previous.toolGroup !== tool.toolGroup) { rules.push(at); at += rule + gap }
++                }
++                placed.push({tool, at})
++                at += along(tool, !vertical)
++                thickness = Math.max(thickness, along(tool, vertical))
++                previous = tool
++            }
++        }
++        for (const tool of menuOnly) stowed.push(tool)
++        // «…»'s entries: the tools put away, a rule between two groups
++        const entries = []
++        for (const tool of stowed) {
++            if (entries.length && entries[entries.length - 1].tool.toolGroup !== tool.toolGroup) entries.push({tool: null, rule: true})
++            entries.push({tool, rule: false})
++        }
++        let moreAt = -1
++        if (chosen.left) {
++            if (previous) { at += gap; rules.push(at); at += rule + gap }
++            moreAt = at
++            at += along(more, !vertical)
++            thickness = Math.max(thickness, along(more, vertical))
++        }
++        const length = at + inset, side = thickness + 2 * inset
++        return {vertical, placed, stowed, entries, rules, moreAt, width: vertical ? side : length, height: vertical ? length : side}
++    }
++    Later { id: placeLater; onTriggered: root.place() }
++    onArrangementChanged: placeLater.ask()
++    Component.onCompleted: place()
++    function place() {
++        const a = arrangement
++        for (const entry of a.placed) {
++            const tool = entry.tool
++            tool.x = a.vertical ? Math.round((a.width - tool.width) / 2) : entry.at
++            tool.y = a.vertical ? entry.at : Math.round((a.height - tool.height) / 2)
++        }
++        // out of the frame, cut by it (clip)
++        for (const tool of a.stowed) { tool.x = -tool.width - root.width - 1; tool.y = 0 }
++    }
++    Item { id: holder; objectName: "viewToolsHolder"; anchors.fill: parent }
++    Repeater {
++        model: root.arrangement.rules
++        Rectangle {
++            required property real modelData
++            color: Theme.colors.line
++            x: root.vertical ? (root.width - width) / 2 : modelData
++            y: root.vertical ? modelData : (root.height - height) / 2
++            width: root.vertical ? Theme.icon.CONTROL : root.rule
++            height: root.vertical ? root.rule : Theme.icon.CONTROL
++        }
++    }
++    ToolButton {
++        id: more
++        objectName: root.moreName
++        compact: true
++        focusPolicy: Qt.NoFocus
++        visible: root.arrangement.moreAt >= 0
++        iconName: "ellipsis"
++        tip: root.moreTip
++        x: root.vertical ? Math.round((root.width - width) / 2) : root.arrangement.moreAt
++        y: root.vertical ? root.arrangement.moreAt : Math.round((root.height - height) / 2)
++        menu: moreMenu
++    }
++    // what is put away, in its order and its groups, each with its state; a tool with a menu of its own opens it here
++    Menu {
++        id: moreMenu
++        objectName: root.moreName + "Menu"
++        Instantiator {
++            model: root.arrangement.entries
++            delegate: MenuItem {
++                required property var modelData
++                objectName: modelData.rule ? "" : root.moreName + "-" + (modelData.tool.objectName || (tool ? tool.objectName : ""))
++                rule: modelData.rule
++                readonly property Item tool: modelData.rule ? null : root.button(modelData.tool)
++                readonly property bool toggle: !modelData.rule && modelData.tool.toolToggle === true
++                readonly property var words: (tool && tool.tip ? tool.tip : "").match(/^(.*) \(([^()]+)\)$/)
++                text: words ? words[1] + "\t" + words[2] : tool ? tool.tip || tool.text || "" : ""
++                iconName: tool ? tool.iconName || "" : ""
++                checkable: !!tool && (toggle || tool.checkable || tool.checked)
++                checked: !!tool && tool.checked
++                enabled: !!tool && tool.enabled
++                onTriggered: {
++                    if (!tool) return
++                    if (tool.menu) tool.menu.popup(more, 0, more.height)
++                    else tool.clicked()
++                    // the tool says whether it is on, not the entry's own click
++                    checked = Qt.binding(() => !!tool && tool.checked)
++                }
++            }
++            onObjectAdded: (index, object) => moreMenu.insertItem(index, object)
++            onObjectRemoved: (index, object) => moreMenu.removeItem(object)
++        }
+```
+
+<!-- Controls/ViewTools.qml -->
+
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/ToolButton.qml
++++ Controls/ViewTools.qml
+@@ -3 +3,11 @@
+-Button {
++
++// The tools over a view (Meridiana's plan and 3D, Daniel 14/12/2026, study «vista-spazio»: A with B's column). At the
++// top left, in a row, as long as the row holds them; when it does not, in a column down the left side if the column
++// shows at least one tool more than the row would; what holds in neither goes in «…», in its groups and with its state.
++// The first tool never moves: the bar starts where the view puts it, and only its length changes.
++// The tools are the children, in their order. Each says how long it stays (`toolRank`: lower stays longer), the group
++// it belongs to (`toolGroup`: a hair parts two groups) and, when it only goes with others, their common name
++// (`toolPair`: the zoom's + and −, the three views). A tool hidden by itself (visible false) takes no room; a tool with
++// `toolMenuOnly` stands only in «…» (what the view has put away, e.g. the 3D's cube); `toolToggle`, a tool that is on
++// or off (its entry in «…» shows the check). A Loader stands for the tool it loads. `roomWidth` and `roomHeight` are the most the row and the column may take, the bar's frame included.
++Surface {
+@@ -5,20 +15,164 @@
+-    property string mode: "under"
+-    flat: true
+-    padding: compact ? 0 : ControlMetrics.toolPad
+-    topPadding: Theme.space.XXS
+-    bottomPadding: Theme.space.XXS
+-    focusPolicy: Qt.NoFocus
+-    implicitWidth: compact ? ControlMetrics.viewButton : mode === "icons" ? Theme.bar.ICON_WIDTH : mode === "under"
+-        ? Math.ceil(Math.max(Theme.bar.WORD_MIN, word.implicitWidth + Theme.bar.PAD) / Theme.bar.STEP.under) * Theme.bar.STEP.under
+-        : Math.ceil((word.implicitWidth + symbol.width + Theme.bar.WORD_GAP + Theme.bar.PAD) / Theme.bar.STEP.beside) * Theme.bar.STEP.beside
+-    implicitHeight: compact ? ControlMetrics.viewButton : mode === "under" ? symbol.height + word.implicitHeight + Theme.bar.PAD : Theme.bar.HEIGHT
+-    contentItem: Item {
+-        Icon { id: symbol; name: root.iconName; width: root.compact ? Theme.icon.CONTROL : Theme.bar.ICON[root.mode]; height: width
+-            // QToolButton fixes the under-icon top and uses integral icon boxes.
+-            x: !root.compact && root.mode === "beside" ? 2 : Math.floor((parent.width-width)/2)
+-            y: !root.compact && root.mode === "under" ? 2 : Math.floor((parent.height-height)/2)
+-            color: root.enabled ? Theme.colors.text : Theme.disabledText }
+-        Label { id: word; text: root.text; textStyle: "secondary"; condensed: true; enabled: root.enabled
+-            visible: !root.compact && root.mode !== "icons"
+-            x: root.mode === "beside" ? symbol.width + Theme.bar.WORD_GAP : (parent.width-width)/2
+-            y: root.mode === "under" ? (parent.height-symbol.height-word.implicitHeight-Theme.space.XXS)/2 + symbol.height + Theme.space.XXS : (parent.height-height)/2 }
++    default property alias tools: holder.data
++    property real roomWidth: Number.POSITIVE_INFINITY
++    property real roomHeight: Number.POSITIVE_INFINITY
++    property string moreTip: ""
++    property string moreName: "viewMore"
++    readonly property real inset: Theme.space.XXS + Theme.line.HAIR
++    readonly property real gap: Theme.line.HAIR
++    readonly property real rule: Theme.line.HAIR
++    readonly property bool vertical: arrangement.vertical
++    readonly property var placed: arrangement.placed
++    readonly property var stowed: arrangement.stowed
++    readonly property Item moreButton: more
++    width: arrangement.width
++    height: arrangement.height
++    // the bar's frame is the kit's surface of a view's control (radius of a control, the theme's line); its content
++    // is cut by it (no mask needed for a bar), so the tools put away stand outside it and nothing reaches them
++    surfaceKind: "view"
++    fill: Theme.colors.panel
++    maskContent: false
++
++    function button(tool) { return tool && tool.item !== undefined && tool.item !== null ? tool.item : tool }
++    function stays(tool) { return tool && tool.toolRank !== undefined && tool.visible }
++    function along(tool, across) { return Math.ceil(across ? tool.implicitWidth : tool.implicitHeight) }
++    // the lengths of the tools kept, along the row (across) or the column: the frame, the tools, a hair between two
++    // tools and one more between two groups, and «…» when something is left out
++    function measure(units, kept, across, withMore) {
++        let total = 2 * root.inset, count = 0, previous = null
++        for (const unit of units) {
++            if (!kept.has(unit)) continue
++            for (const tool of unit.tools) {
++                if (previous) total += root.gap + (previous.toolGroup !== tool.toolGroup ? root.rule + root.gap : 0)
++                total += root.along(tool, across)
++                previous = tool
++                count++
++            }
++        }
++        if (withMore) total += (previous ? 2 * root.gap + root.rule : 0) + root.along(more, across)
++        return {total, count}
++    }
++    function best(units, ranked, room, across, menuOnly) {
++        for (let k = units.length; k >= 0; k--) {
++            const kept = new Set(ranked.slice(0, k))
++            const left = k < units.length || menuOnly
++            const size = measure(units, kept, across, left)
++            if (size.total <= room || k === 0) return {kept, count: size.count, left}
++        }
++    }
++    readonly property var arrangement: {
++        const tools = []
++        for (const child of holder.children) if (stays(child)) tools.push(child)
++        const units = [], menuOnly = []
++        for (const tool of tools) {
++            if (tool.toolMenuOnly) { menuOnly.push(tool); continue }
++            const last = units.length ? units[units.length - 1] : null
++            if (last && tool.toolPair && last.pair === tool.toolPair) {
++                last.tools.push(tool)
++                last.rank = Math.min(last.rank, tool.toolRank)
++            } else {
++                units.push({pair: tool.toolPair || "", rank: tool.toolRank, tools: [tool], order: units.length})
++            }
++        }
++        const ranked = units.slice().sort((a, b) => a.rank - b.rank || a.order - b.order)
++        const row = best(units, ranked, roomWidth, true, menuOnly.length > 0)
++        const column = best(units, ranked, roomHeight, false, menuOnly.length > 0)
++        const vertical = column.count > row.count
++        const chosen = vertical ? column : row
++        const placed = [], stowed = [], rules = []
++        let at = inset, previous = null, thickness = 0
++        for (const unit of units) {
++            for (const tool of unit.tools) {
++                if (!chosen.kept.has(unit)) { stowed.push(tool); continue }
++                if (previous) {
++                    at += gap
++                    if (previous.toolGroup !== tool.toolGroup) { rules.push(at); at += rule + gap }
++                }
++                placed.push({tool, at})
++                at += along(tool, !vertical)
++                thickness = Math.max(thickness, along(tool, vertical))
++                previous = tool
++            }
++        }
++        for (const tool of menuOnly) stowed.push(tool)
++        // «…»'s entries: the tools put away, a rule between two groups
++        const entries = []
++        for (const tool of stowed) {
++            if (entries.length && entries[entries.length - 1].tool.toolGroup !== tool.toolGroup) entries.push({tool: null, rule: true})
++            entries.push({tool, rule: false})
++        }
++        let moreAt = -1
++        if (chosen.left) {
++            if (previous) { at += gap; rules.push(at); at += rule + gap }
++            moreAt = at
++            at += along(more, !vertical)
++            thickness = Math.max(thickness, along(more, vertical))
++        }
++        const length = at + inset, side = thickness + 2 * inset
++        return {vertical, placed, stowed, entries, rules, moreAt, width: vertical ? side : length, height: vertical ? length : side}
++    }
++    Later { id: placeLater; onTriggered: root.place() }
++    onArrangementChanged: placeLater.ask()
++    Component.onCompleted: place()
++    function place() {
++        const a = arrangement
++        for (const entry of a.placed) {
++            const tool = entry.tool
++            tool.x = a.vertical ? Math.round((a.width - tool.width) / 2) : entry.at
++            tool.y = a.vertical ? entry.at : Math.round((a.height - tool.height) / 2)
++        }
++        // out of the frame, cut by it (clip)
++        for (const tool of a.stowed) { tool.x = -tool.width - root.width - 1; tool.y = 0 }
++    }
++    Item { id: holder; objectName: "viewToolsHolder"; anchors.fill: parent }
++    Repeater {
++        model: root.arrangement.rules
++        Rectangle {
++            required property real modelData
++            color: Theme.colors.line
++            x: root.vertical ? (root.width - width) / 2 : modelData
++            y: root.vertical ? modelData : (root.height - height) / 2
++            width: root.vertical ? Theme.icon.CONTROL : root.rule
++            height: root.vertical ? root.rule : Theme.icon.CONTROL
++        }
++    }
++    ToolButton {
++        id: more
++        objectName: root.moreName
++        compact: true
++        focusPolicy: Qt.NoFocus
++        visible: root.arrangement.moreAt >= 0
++        iconName: "ellipsis"
++        tip: root.moreTip
++        x: root.vertical ? Math.round((root.width - width) / 2) : root.arrangement.moreAt
++        y: root.vertical ? root.arrangement.moreAt : Math.round((root.height - height) / 2)
++        menu: moreMenu
++    }
++    // what is put away, in its order and its groups, each with its state; a tool with a menu of its own opens it here
++    Menu {
++        id: moreMenu
++        objectName: root.moreName + "Menu"
++        Instantiator {
++            model: root.arrangement.entries
++            delegate: MenuItem {
++                required property var modelData
++                objectName: modelData.rule ? "" : root.moreName + "-" + (modelData.tool.objectName || (tool ? tool.objectName : ""))
++                rule: modelData.rule
++                readonly property Item tool: modelData.rule ? null : root.button(modelData.tool)
++                readonly property bool toggle: !modelData.rule && modelData.tool.toolToggle === true
++                readonly property var words: (tool && tool.tip ? tool.tip : "").match(/^(.*) \(([^()]+)\)$/)
++                text: words ? words[1] + "\t" + words[2] : tool ? tool.tip || tool.text || "" : ""
++                iconName: tool ? tool.iconName || "" : ""
++                checkable: !!tool && (toggle || tool.checkable || tool.checked)
++                checked: !!tool && tool.checked
++                enabled: !!tool && tool.enabled
++                onTriggered: {
++                    if (!tool) return
++                    if (tool.menu) tool.menu.popup(more, 0, more.height)
++                    else tool.clicked()
++                    // the tool says whether it is on, not the entry's own click
++                    checked = Qt.binding(() => !!tool && tool.checked)
++                }
++            }
++            onObjectAdded: (index, object) => moreMenu.insertItem(index, object)
++            onObjectRemoved: (index, object) => moreMenu.removeItem(object)
++        }
+```
+
+<!-- Controls/CopyLabel.qml -->
+### Controls/CopyLabel.qml
+
+Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). L'elemento ha il suo `ContextTap`, che apre lo stesso menu con il tasto destro; `C.ContextMenu` resta per la tastiera. Il menu, creato da `C.ContextMenu` solo quando serve, si apre da `openTextMenu`, come nei campi. Prova: `tests/casa/test_context_tap.py`.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/CopyLabel.qml
++++ Controls/CopyLabel.qml
+@@ -12,0 +13,5 @@
++    function openTextMenu(x, y) {
++        root.forceActiveFocus(Qt.PopupFocusReason)
++        const menu = C.ContextMenu.menu; if (!menu.visible) menu.popup(root, x, y)
++    }
++    ContextTap { onRequested: position => root.openTextMenu(position.x, position.y) }
+```
+
+<!-- Controls/ContextTap.qml -->
+### Controls/ContextTap.qml
+
+Componente nuovo del kit (19/12/2026): il tasto destro di un elemento con menu. Il destro apre il menu (19/12/2026, Meridiana: il clic destro vero sul campo «Nome» delle Proprietà non apriva il menu del testo, in nessun campo). Qt 6.12 sintetizza il QContextMenuEvent che `C.ContextMenu` aspetta solo finché nel processo non c'è un elemento 2D in una scena 3D (una View3D con un Item in un Node, come le viste 3D di Meridiana e Prisma): da quel momento `QQuickWindow::event` esce prima della sintesi in tutte le finestre (`QQuickDeliveryAgentPrivate::subsceneAgentsExist` vale per tutto il processo). `ContextTap` è un TapHandler del tasto destro dichiarato nell'elemento: alla pressione (o al rilascio, dove la piattaforma apre lì i menu, `QStyleHints.contextMenuTrigger`, Windows) emette `requested(position)` e apre `menu` nel punto, come `C.ContextMenu`. Un TapHandler del destro è anche ciò che fa saltare a Qt la sua sintesi (`QQuickWindowPrivate::maybeSynthesizeContextMenuEvent`), e un menu aperto qui ferma quella del rilascio: il menu si apre una volta, con il difetto di Qt o senza. Fra elementi annidati risponde il più alto (`ContextTap.js`). Origine di registro: il componente più piccolo di Meridiana, come `Later`; il contenuto è nuovo. Prova: `tests/casa/test_context_tap.py`.
+
+```diff
+--- src/meridiana/gui/qml/Meridiana/Controls/LitSide.qml
++++ Controls/ContextTap.qml
+@@ -2 +2 @@
+-import Casa.Theme
++import "ContextTap.js" as Answer
+@@ -4,6 +4,24 @@
+-// The common side highlight, in screen pixels.
+-ViewStroke {
+-    id: root
+-    property point a: Qt.point(0, 0)
+-    property point b: Qt.point(0, 0)
+-    points: [a, b]
++// The right button opens the menu of the item it is declared in: `menu` (the same one as the item's C.ContextMenu.menu)
++// at the point, after `requested(position)`, as C.ContextMenu does; on the press, or on the release where the platform
++// opens context menus then (QStyleHints.contextMenuTrigger). Only the topmost of nested items answers a press.
++// Why not C.ContextMenu alone: Qt 6.12 sends the QContextMenuEvent it waits for only while no 2D item lives in a 3D
++// scene. One such item anywhere in the process (a View3D with an Item in a Node, as Meridiana's and Prisma's 3D
++// views: QQuickDeliveryAgentPrivate::subsceneAgentsExist is process-wide) and QQuickWindow::event returns before the
++// synthesis, in every window: the right button opened no menu at all. A right-button TapHandler is also what makes Qt
++// skip its own synthesis (QQuickWindowPrivate::maybeSynthesizeContextMenuEvent), and a menu opened here stops the one
++// on the release: the menu opens once, with Qt's defect or without it. C.ContextMenu stays the keyboard's way in.
++TapHandler {
++    id: tap
++    property var menu: null
++    signal requested(point position)
++    acceptedButtons: Qt.RightButton
++    readonly property bool onRelease: Application.styleHints.contextMenuTrigger === Qt.ContextMenuTrigger.Release
++    property Later answered: Later { onTriggered: Answer.giveBack() }
++    function open(position) {
++        if (!Answer.take()) return
++        answered.ask()
++        requested(position)
++        if (menu && !menu.visible) menu.popup(tap.parent, position.x, position.y)
++    }
++    onPressedChanged: if (pressed && !onRelease) open(point.position)
++    onTapped: eventPoint => { if (onRelease) open(eventPoint.position) }
 ```

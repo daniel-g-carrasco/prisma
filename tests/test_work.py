@@ -133,6 +133,22 @@ class EndTests(unittest.TestCase):
         self.assertEqual(ends, [('end', handle.id, state, [handle.id])])        # once, its row still there
         self.assertEqual(self.told[-1], ('rows', []))                           # then the row goes
 
+    def test_standalone_deadline_stops_the_worker_and_reports_one_failure(self):
+        events = []
+        handle = self.center.submit(wait_for_cancel, name="deadline", memory=1 << 30,
+                                    timeout=60, on_event=events.append)
+        self.assertEqual(handle.kind.memory, 1 << 30)
+        self.center.clock = lambda: handle.since + 60
+        self.center.pump()
+        self.assert_end(handle, "failed")
+        self.assertEqual([event["kind"] for event in events], ["error"])
+        self.assertEqual(handle.error, "Job deadline exceeded")
+
+    def test_standalone_limits_cannot_be_disabled_by_invalid_values(self):
+        for options in ({"timeout": float("nan")}, {"timeout": -1}, {"memory": 0}, {"memory": 1.5}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.center.submit(wait_for_cancel, name="invalid", **options)
+
     def test_done(self):
         answered = []
         self.center.subscribe_ends(lambda handle: answered.append('end'))

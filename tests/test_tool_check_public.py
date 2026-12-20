@@ -70,6 +70,11 @@ class PushTests(unittest.TestCase):
             self.assertTrue(checker.restricted(line + " # demoKey", rules, technical))
             self.assertTrue(checker.restricted(line + "\nref12345", rules, technical))
 
+    def test_a_wheel_must_be_readable_and_its_members_are_checked(self):
+        with self.assertRaises(zipfile.BadZipFile):
+            list(checker.contents("engine.whl", b"incomplete"))
+        self.assertIn("probe", list(checker.contents("engine.whl", archive("source.py", b"probe"))))
+
     def test_archive_limits_and_invalid_inputs(self):
         for data in [b"broken", archive("file", b"0123456789")]:
             with self.assertRaises((ValueError, zipfile.BadZipFile)):
@@ -113,3 +118,9 @@ class PushTests(unittest.TestCase):
                     self.assertEqual(check(git("rev-parse", "HEAD"), previous), 1)
                 self.assertNotIn(marker.lower(), errors.getvalue().lower())
                 self.assertIn("blob", errors.getvalue())
+                previous = git("rev-parse", "HEAD")
+                git("commit", "--allow-empty", "-m", marker)
+                git("commit", "--allow-empty", "-m", "Safe final message")
+                self.assertEqual(check(git("rev-parse", "HEAD"), previous), 1)
+                self.assertNotIn(marker.lower(), errors.getvalue().lower())
+                self.assertIn("commit", errors.getvalue())

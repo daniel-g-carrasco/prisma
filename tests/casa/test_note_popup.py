@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """NotePopup: a note hung from a thing of the window, its text kept whatever closes it (Daniel 27/11/2026 on Quotario's
-revision note). Real Quick scene, offscreen."""
+revision note), but Esc, which throws the changes away; Return confirms, Shift+Return breaks the line, the button that
+opens it closes it (Daniel 18/12/2026). Real Quick scene, offscreen."""
 import unittest
 
 import _setup  # noqa: F401
@@ -13,11 +14,15 @@ SOURCE = '''import QtQuick; import Casa.Controls as C
 Item { id: r; width: 900; height: 700
   property string last: ""
   property int triggered: -1
+  property int toggledClicks: 0
   C.Button { id: owner; objectName: "owner"; text: "Note"; x: 300; y: 60 }
+  C.Button { id: toggle; objectName: "toggle"; text: "Notes"; x: 40; y: 120
+      onClicked: { if (note.toggled()) r.toggledClicks++; else note.openOn(owner, "first") } }
   C.TextField { id: other; objectName: "other"; x: 40; y: 600; width: 200 }
   Flickable { id: list; objectName: "list"; x: 600; y: 300; width: 200; height: 100; contentHeight: 400 }
   C.NotePopup { id: note; objectName: "note"; title: "Revision note"; placeholderText: "Write a note"
       flicks: [list]
+      toggles: [toggle]
       actions: [{text: "Delete note", iconName: "trash"}, {text: "All notes", iconName: "sticky-note"}]
       onCommitted: (before, after) => r.last = before + "|" + after
       onActionTriggered: index => r.triggered = index }
@@ -109,12 +114,12 @@ class NotePopupTests(unittest.TestCase):
         self.assertLessEqual(self.find('notePopupHead').width(), 320)
 
     def test_whatever_closes_it_keeps_the_text_once(self):
-        for close in ('escape', 'ctrl_return', 'focus', 'dialog', 'scroll', 'outside', 'menu'):
+        for close in ('return', 'ctrl_return', 'focus', 'dialog', 'scroll', 'outside', 'menu'):
             with self.subTest(close=close):
                 self.open('first')
                 self.type(' more')
-                if close == 'escape':
-                    QTest.keyClick(self.view, Qt.Key.Key_Escape)
+                if close == 'return':
+                    QTest.keyClick(self.view, Qt.Key.Key_Return)
                 elif close == 'ctrl_return':
                     QTest.keyClick(self.view, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
                 elif close == 'focus':
@@ -148,10 +153,49 @@ class NotePopupTests(unittest.TestCase):
         self.pump()
         self.assertEqual(self.spy.count(), before)
 
-    def test_return_breaks_the_line_and_the_typing_undoes_and_redoes(self):
+    def test_escape_throws_the_changes_away(self):
+        """Esc: the text as it opened, nothing told; a new note (empty) is not made."""
+        for before in ('first', ''):
+            with self.subTest(before=before):
+                count = self.spy.count()
+                self.open(before)
+                self.type(' more')
+                QTest.keyClick(self.view, Qt.Key.Key_Escape)
+                self.pump()
+                self.assertFalse(self.note.property('opened'))
+                self.assertEqual(self.spy.count(), count)
+                self.assertEqual(self.note.property('text'), before)
+                self.assertEqual(self.root.property('last'), '')
+        # Esc from an action's button, the text's focus elsewhere in the note
+        self.open('first')
+        self.type('!')
+        self.find('notePopupAction-0').forceActiveFocus()
+        QTest.keyClick(self.view, Qt.Key.Key_Escape)
+        self.pump()
+        self.assertFalse(self.note.property('opened'))
+        self.assertEqual(self.root.property('last'), '')
+
+    def test_the_button_that_opens_it_closes_it(self):
+        toggle = self.root.findChild(QObject, 'toggle')
+        point = toggle.mapToScene(QPointF(toggle.width() / 2, toggle.height() / 2)).toPoint()
+        QTest.mouseClick(self.view, Qt.MouseButton.LeftButton, pos=point)
+        self.pump()
+        self.assertTrue(self.note.property('opened'))
+        self.type(' kept')
+        QTest.mouseClick(self.view, Qt.MouseButton.LeftButton, pos=point)
+        self.pump()
+        self.assertFalse(self.note.property('opened'))              # closed, not opened again by the same click
+        self.assertEqual(self.root.property('toggledClicks'), 1)
+        self.assertEqual(self.root.property('last'), 'first|first kept')   # as a click outside: kept
+        QTest.mouseClick(self.view, Qt.MouseButton.LeftButton, pos=point)
+        self.pump()
+        self.assertTrue(self.note.property('opened'))               # closed: the next click opens it
+        self.assertEqual(self.root.property('toggledClicks'), 1)
+
+    def test_shift_return_breaks_the_line_and_the_typing_undoes_and_redoes(self):
         self.open('')
         self.type('ab')
-        QTest.keyClick(self.view, Qt.Key.Key_Return)
+        QTest.keyClick(self.view, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
         self.type('c')
         self.assertEqual(self.field_text(), 'ab\nc')
         self.assertTrue(self.note.property('opened'))

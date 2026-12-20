@@ -19,6 +19,24 @@ Flickable {
     property real litInset: 0
     property bool editing: false
     required property Item viewport
+    required property Item frameLayer
+    property bool attached: true
+    // A tree editor fills its own row slot. Only a table overlay can outlive its cell.
+    readonly property bool inView: attached && (viewport === parent ||
+        (cellX < viewport.x + viewport.width && cellX + cellWidth > viewport.x &&
+         cellY < viewport.y + viewport.height && cellY + cellHeight > viewport.y))
+    opacity: inView ? 1 : 0
+    // Preserve keyboard focus while hidden. Keep the field outside pointer hit tests.
+    // The software scissor rounds to logical units before scaling. At 2x
+    // a half-unit position would otherwise clip one of the four ink pixels.
+    readonly property real scaleFactor: GraphicsInfo.api === GraphicsInfo.Software ? 1 : Screen.devicePixelRatio || 1
+    readonly property point corner: {
+        // A split pane can move by half a pixel without moving the editor's parent.
+        if (!visible || !parent) return Qt.point(0, 0)
+        for (let item = parent; item; item = item.parent) { item.x; item.y }
+        return parent.mapToItem(null, 0, 0)
+    }
+    function snap(value) { return Math.round(value * scaleFactor) / scaleFactor }
     property real cellX: 0
     property real cellY: 0
     property real cellWidth: 0
@@ -27,24 +45,40 @@ Flickable {
     FontMetrics { id: metrics; font: field.font }
     readonly property real rightEdge: Math.min(cellX + cellWidth, viewport.x + viewport.width)
     readonly property real leftEdge: Math.max(cellX, viewport.x)
-    width: {
+    width: snap(wantedWidth)
+    readonly property real wantedWidth: {
+        if (!inView) return cellWidth
         const base = Math.max(0, rightEdge - leftEdge)
         if (!editing || !extendLine || field.length > viewport.width || field.text.includes("\n")) return base
         const space = alignRight ? rightEdge - viewport.x : viewport.x + viewport.width - leftEdge
         const wanted = Math.ceil(metrics.advanceWidth(field.text)) + lead + 8 + 2 * Theme.line.FOCUS + 2
         return wanted <= space ? Math.max(base, wanted) : base
     }
-    x: alignRight ? rightEdge - width : leftEdge
+    x: !inView ? viewport.x - width - 1 : ControlMetrics.pixelSnap(corner.x, alignRight ? rightEdge - width : leftEdge, scaleFactor)
     // Cap the viewport, never the editable document. A cell can itself
     // be taller than the space left below it, or start above the viewport.
-    height: Math.max(0, Math.min(viewport.height / 2, 10 * metrics.lineSpacing + 2 * textTop,
-                                Math.max(cellHeight, field.contentHeight + 2 * textTop)))
-    y: Math.max(viewport.y, Math.min(cellY, viewport.y + viewport.height - height))
+    height: snap(Math.max(0, Math.min(viewport.height / 2, 10 * metrics.lineSpacing + 2 * textTop,
+                                Math.max(cellHeight, field.contentHeight + 2 * textTop))))
+    y: ControlMetrics.pixelSnap(corner.y, Math.max(viewport.y, Math.min(cellY, viewport.y + viewport.height - height)), scaleFactor)
     boundsBehavior: Flickable.StopAtBounds
     QQC.ScrollBar.vertical: ScrollBar { fades: false }
     property real textTop: 4
     property bool alignRight: false
     property string reason: ""
+    property var suggestions: null
+    readonly property Item suggestionHitItem: suggestionList.item ? suggestionList.item.hitItem : null
+    Loader {
+        id: suggestionList
+        active: editor.visible && editor.inView && editor.editing && !!editor.suggestions
+        sourceComponent: TextSuggestions {
+            field: editor.field
+            source: editor.suggestions
+            onChosen: value => {
+                field.text = value
+                field.cursorPosition = field.length
+            }
+        }
+    }
     signal dismissed()
     signal committed(bool onward)
     signal focusLeft()
@@ -70,9 +104,12 @@ Flickable {
     Rectangle { parent: editor; anchors.fill: parent; color: editor.backgroundColor; z: -1 }
     Rectangle {
         objectName: "cellEditFrame"
-        parent: editor; anchors.fill: parent; z: 3
-        visible: editor.editing
-        color: "transparent"; border.width: Theme.line.FOCUS; border.color: Theme.colors.focus
+        // The text scissor and the surface texture can each round a
+        // different edge. Draw the four sides together on the live layer.
+        parent: editor.frameLayer; z: 10
+        x: editor.x; y: editor.y; width: editor.width; height: editor.height
+        visible: editor.visible && editor.editing && editor.inView
+        color: "transparent"; border.width: editor.snap(Theme.line.FOCUS); border.color: Theme.colors.focus
     }
     T.TextArea {
         id: field
@@ -99,9 +136,23 @@ Flickable {
         // Esc and Enter close the field here first, before the window's Esc (as ChecksPage.qml in Meridiana)
         Keys.onShortcutOverride: event => {
             event.accepted = event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                || editor.editing && event.key === Qt.Key_Tab
+                || event.matches(StandardKey.Copy)
+                || editor.editing && (event.key === Qt.Key_Tab || event.matches(StandardKey.Cut) || event.matches(StandardKey.Paste))
         }
         Keys.onPressed: event => {
+            if (suggestionList.item && suggestionList.item.handleKey(event)) { event.accepted = true; return }
+            if (event.matches(StandardKey.Copy) || (editor.editing && event.matches(StandardKey.Cut))) {
+                const cursor = cursorPosition
+                const whole = selectionStart === selectionEnd
+                if (whole) selectAll()
+                if (event.matches(StandardKey.Cut)) cut()
+                else {
+                    copy()
+                    if (whole) cursorPosition = cursor
+                }
+                event.accepted = true
+                return
+            }
             const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
             if (editor.editing && (enter && !(event.modifiers & Qt.ShiftModifier) || event.key === Qt.Key_Tab)) {
                 editor.committed(event.key === Qt.Key_Tab); event.accepted = true

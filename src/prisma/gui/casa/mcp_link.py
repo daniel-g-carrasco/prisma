@@ -137,11 +137,12 @@ class AssistantLink(QObject):
     changed = Signal()
 
     def __init__(self, *, app_id, document, catalogue, name, translate, choices=None, clients=None, audit=None,
-                 note=None, parent=None):
+                 note=None, confirm_pairing=False, parent=None):
         super().__init__(parent)
         self.app_id, self._document, self._catalogue, self._name = app_id, document, catalogue, name
         self.tr, self._choices = translate, choices or default_choices
         self._clients, self._audit = clients, audit
+        self._confirm_pairing, self._approved = confirm_pairing, None
         self._note = note or (lambda _adapter: '')
         self._reading = {}                       # a socket: the timer of its request's read, kept here (no findChild)
         self.controller = self.session = self.door = self.server = self.adapter = None
@@ -174,7 +175,7 @@ class AssistantLink(QObject):
         if self.session.trusted:
             actions.append({'text': self.tr('Stop trusting'), 'run': self.end_trust})
         actions.append({'text': self.tr('Disconnect'), 'run': self.stop})
-        self._show(self.tr('Assistant connected'), self._line(), actions)
+        self._show(self.tr('Assistant connected'), self._hint(), actions)
 
     def _offer(self):
         try:
@@ -236,6 +237,10 @@ class AssistantLink(QObject):
         from PySide6.QtGui import QGuiApplication
         if self.door is not None and self.door.client is not None:
             opened = self._listen()
+            if opened is None:
+                return
+            if self.copied:
+                self._forget_clipboard()
             if opened is not None:
                 old = self.server
                 self.door, self.server = opened
@@ -243,6 +248,8 @@ class AssistantLink(QObject):
                 old.deleteLater()
                 for local in tuple(self.sockets):
                     local.abort()
+        if self.door is None:
+            return
         self.copied = self._line()
         QGuiApplication.clipboard().setText(self.copied)
 
@@ -287,11 +294,11 @@ class AssistantLink(QObject):
         self.session, self.door, self.server, self.adapter = session, door, server, adapter
         self.command.set_state(text=self.tr('Disconnect assistant'), checked=True)
         self.changed.emit()
-        self._copy()
-        self._show(self.tr('Assistant connected'), self.tr(
-            'The code is copied: restart the app\'s server in the assistant. The first time, add the server with the '
-            'line for Claude Code or for Codex, then copy the code again.') + '\n\n' + self._line(), self._copies())
+        self._show(self.tr('Assistant connected'), self._hint(), self._copies())
         return True
+
+    def _hint(self):
+        return self.tr("Copy the code only for the assistant you want to connect. Restart its server after copying.")
 
     def _copies(self):
         actions = [{'text': self.tr('Copy the code'), 'run': self._copy}]
@@ -307,6 +314,8 @@ class AssistantLink(QObject):
     @Slot()
     def stop(self):
         """Disconnect: the session is revoked, a pending confirmation is No, the channel closes."""
+        if self.copied:
+            self._forget_clipboard()
         session, self.session = self.session, None
         if session is not None:
             session.revoke()
@@ -320,6 +329,7 @@ class AssistantLink(QObject):
             local.abort()
         self.sockets.clear()
         self._reading.clear()
+        self._approved = None
         self.server = self.door = self.adapter = None
         if isValid(self.command):              # the window may have gone with its commands
             self.command.set_state(text=self.tr('Connect an assistant'), checked=False, tip='')
@@ -402,13 +412,33 @@ class AssistantLink(QObject):
             if tool == 'list':
                 self._answer(local, door.listing(session.registry, arguments))
                 return
-            call = (session.validate_emission({'context': arguments}, wire_id=None) if tool == 'validate'
-                    else session(tool, arguments))
+            if self._confirm_pairing and tool != 'validate' and self._approved is not door:
+                if not door.bound:
+                    raise AccessError('permission_denied')
+                call = self._pair(local, door, session, tool, arguments)
+            else:
+                call = (session.validate_emission({'context': arguments}, wire_id=None) if tool == 'validate'
+                        else session(tool, arguments))
         except AccessError as error:
             self._answer(local, error=error)
             return
         self.calling.add(local)
         drive(call, lambda value, error: self._done(local, session, value, error))
+
+    async def _pair(self, local, door, session, tool, arguments):
+        """A pairing code proves possession, not the identity of the requesting process."""
+        from ...app.mcp_contracts import AccessError
+        from ...app.mcp_review import Review
+
+        prompt = Review('consent', self._name(), self._note(self.adapter), session=False)
+        answer = await self.review(prompt)
+        if door is not self.door or session is not self.session:
+            raise AccessError('window_disconnected')
+        if answer != 'yes' or local not in self.sockets or self.adapter is not self._document():
+            self.stop()
+            raise AccessError('permission_denied')
+        self._approved = door
+        return await session(tool, arguments)
 
     def _done(self, local, session, value, error):
         from ...app.mcp_contracts import AccessError

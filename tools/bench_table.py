@@ -43,6 +43,217 @@ def frame_budget(intervals):
             for hz in (60, 120)}
 
 
+def opening_frames(window, viewport):
+    """Time the real press, the first swap and the decorative turn on a collapsed, settled bill."""
+    from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, Qt, QTimer
+    from PySide6.QtQml import QQmlExpression, qmlContext
+    from PySide6.QtGui import QMouseEvent
+
+    probe = QQmlExpression(qmlContext(viewport), viewport, """
+        (function() {
+            for (let r = topRow; r <= bottomRow; ++r) {
+                const c = itemAtCell(Qt.point(0, r))
+                if (c?.hasExpander && !c.expanded)
+                    return c.mapToItem(null, c.stemX, c.expanderMiddle)
+            }
+            return null
+        })()
+    """)
+    point, _ = probe.evaluate()
+    if probe.hasError() or point is None:
+        raise RuntimeError('No closed item in the benchmark viewport')
+    before = viewport.property('rows')
+    frames = []
+    loop = QEventLoop()
+
+    def swapped():
+        frames.append(time.perf_counter())
+
+    window.frameSwapped.connect(swapped, Qt.ConnectionType.DirectConnection)
+    try:
+        frames.append(time.perf_counter())
+        # Queue both events through Qt's dispatcher. The synchronous QtTest
+        # mouse helper can wait for a render thread that itself needs Python.
+        for kind, buttons in ((QEvent.MouseButtonPress, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
+            event = QMouseEvent(kind, point, window.mapToGlobal(point), Qt.LeftButton, buttons, Qt.NoModifier)
+            QCoreApplication.postEvent(window, event)
+        QTimer.singleShot(240, loop.quit)
+        loop.exec()
+    finally:
+        window.frameSwapped.disconnect(swapped)
+    added = viewport.property('rows') - before
+    if len(frames) < 3 or added < 1:
+        raise RuntimeError(f'Opening did not render: {added} rows, {len(frames)-1} frames')
+    intervals = [(b-a)*1000 for a, b in pairwise(frames)]
+    return dict(summarize(intervals), first_ms=intervals[0], over16=sum(t > 16 for t in intervals), added=added)
+
+
+def horizontal_frames(window, viewport, columns, settle):
+    """Drive the first column out of view and back on fractional device pixels."""
+    original = columns.capture()
+    try:
+        # Even the widest screen must recycle column zero on the outward pass.
+        columns.resize('description', viewport.width() + 200)
+        viewport.setProperty('contentX', 0)
+        settle()
+        return scroll_frames(window, viewport, span=columns.items[0]['width'] + 12)
+    finally:
+        viewport.setProperty('contentX', 0)
+        columns.restore(original)
+        settle()
+
+
+def scroll_frames(window, viewport, *, span=0):
+    """Drive wheel/touchpad gestures, or a deterministic, reversible horizontal sweep."""
+    from PySide6.QtCore import QCoreApplication, QEventLoop, QPoint, Qt, QTimer
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtQml import QQmlExpression, qmlContext
+
+    probe = QQmlExpression(qmlContext(viewport), viewport, """
+        (function() {
+            const result = []
+            for (let r = topRow; r <= bottomRow; ++r) {
+                const c = itemAtCell(Qt.point(0, r))
+                if (!c || c.kind !== 0 || !c.depth) continue
+                const b = c.children.find(x => x.item?.objectName === "treeBranch")?.item
+                const image = b?.children[0]?.item?.children[0]
+                const ready = !!b && b.visible && b.revealed === 1 && (!image || image.status === undefined || image.status === 1)
+                result.push([r, ready, b?.last, image?.source?.toString() || ""])
+            }
+            return result
+        })()
+    """)
+    if span:
+        probe = QQmlExpression(qmlContext(viewport), viewport, """
+            (function() {
+                const result = []
+                for (let r = topRow; r <= bottomRow; ++r) {
+                    const c = itemAtCell(Qt.point(0, r))
+                    if (!c?.hasExpander || c.pooled || c.row !== r) continue
+                    const arrow = c.children.find(x => x.item?.open !== undefined)?.item
+                    const image = arrow?.children[0]?.children[0]
+                    if (image)
+                        result.push([r, image.mapToItem(null, image.width/2, image.height/2).y])
+                    else result.push([r, null])
+                }
+                return result
+            })()
+        """)
+    axis = 'contentX' if span else 'contentY'
+    scale = window.devicePixelRatio()
+    centres = {}
+    point = viewport.mapToScene(viewport.boundingRect().center())
+    stamp = int(time.monotonic() * 1000)
+
+    def measure(pad, reverse=False):
+        loop = QEventLoop()
+        deadline = QTimer()
+        deadline.setSingleShot(True)
+        deadline.timeout.connect(loop.quit)
+        frames, snapshots = [], []
+        start = viewport.property(axis)
+
+        def send(phase):
+            nonlocal stamp
+            stamp += 16
+            delta = -13 if phase == Qt.ScrollUpdate else 0
+            event = QWheelEvent(point, window.mapToGlobal(point), QPoint(0, delta),
+                                QPoint(0, delta * 8 if pad else -120), Qt.NoButton, Qt.NoModifier,
+                                phase, False, Qt.MouseEventSynthesizedBySystem if pad else Qt.MouseEventNotSynthesized)
+            event.setTimestamp(stamp)
+            QCoreApplication.sendEvent(window, event)
+
+        def snapshot():
+            if not deadline.isActive():
+                return
+            value, _ = probe.evaluate()
+            if probe.hasError():
+                loop.quit()
+                return
+            snapshots.append(value.toVariant())
+
+        def swapped():
+            frames.append(time.perf_counter())
+
+        ticks = 0
+
+        def advance():
+            nonlocal ticks
+            ticks += 1
+            if ticks > 40:
+                loop.quit()
+                return
+            if span:
+                # The last half-pixel of a kinetic scroll must be observed
+                # in both directions, including after delegate reuse.
+                step = 40 - ticks if reverse else ticks
+                offset = step / (4 * scale) if step <= 8 else 2 / scale + (span - 2 / scale) * (step - 8) / 32
+                viewport.setProperty(axis, offset)
+            else:
+                send(Qt.ScrollUpdate if pad else Qt.NoScrollPhase)
+            window.update()
+
+        if pad:
+            send(Qt.ScrollBegin)
+        timer = QTimer()
+        timer.setTimerType(Qt.PreciseTimer)
+        timer.timeout.connect(advance)
+        window.afterAnimating.connect(snapshot)
+        window.frameSwapped.connect(swapped, Qt.ConnectionType.DirectConnection)
+        timer.start(16)
+        deadline.start(8000)
+        window.update()
+        loop.exec()
+        deadline.stop()
+        timer.stop()
+        window.afterAnimating.disconnect(snapshot)
+        window.frameSwapped.disconnect(swapped)
+        if pad:
+            send(Qt.ScrollEnd)
+        if probe.hasError() or ticks < 41 or len(frames) < 2:
+            raise RuntimeError(probe.error().toString() if probe.hasError() else f'Incomplete scroll: {ticks} ticks, {len(frames)} frames')
+        intervals = [(b - a) * 1000 for a, b in pairwise(frames)]
+        distance = viewport.property(axis) - start
+        result = dict(summarize(intervals), over16=sum(t > 16 for t in intervals),
+                      pixels=-distance if reverse else distance)
+        if span:
+            arrows = jumps = 0
+            maximum = 0
+            for sample in snapshots:
+                for row, y in sample:
+                    if y is None:
+                        jumps += 1
+                        continue
+                    arrows += 1
+                    error = abs(y - centres.setdefault(row, y)) * scale
+                    maximum = max(maximum, error)
+                    jumps += error > .01
+            return dict(result, arrows=arrows, jumps=jumps, max_dy_px=maximum)
+        previous = {}
+        flashes = redraws = leaves = 0
+        for sample in snapshots:
+            current = {}
+            for row, ready, last, source in sample:
+                leaves += 1
+                current[row] = last, source
+                flashes += int(not ready or row in previous and previous[row][0] != last)
+                redraws += int(row in previous and previous[row][1] != source)
+            previous = current
+        return dict(result, leaves=leaves, flashes=flashes, redraws=redraws)
+    if span:
+        return {'right': measure(False), 'left': measure(False, reverse=True)}
+    return {'wheel': measure(False), 'touchpad': measure(True)}
+
+
+def scroll_failures(results):
+    """Aim for 16 ms. Require p95 <= 33 ms, maximum <= 50 ms and no unstable visible branches."""
+    return [f'{name}: {row}' for name, row in results.items()
+            if row['p95'] > 33 or row['max'] > 50
+            or name != 'opening' and row['pixels'] <= 0
+            or name in ('right', 'left') and (row['jumps'] or not row['arrows'])
+            or name in ('wheel', 'touchpad') and (row['flashes'] or row['redraws'] or not row['leaves'])]
+
+
 def private_bytes():
     if os.name == 'nt':
         import ctypes
@@ -327,8 +538,18 @@ def worker(args):
                     settle()
                 sample(name, action, prepare=prepare)
         scene.root.setProperty('wholeText', False)
+        scrolling_frames = {}
+        if args.size == 'large' and args.surface == 'active':
+            scene.model.reset_rows(query='', expanded=False, order='none')
+            scene.call('jump', 0)
+            settle()
+            scrolling_frames.update(horizontal_frames(scene.window, viewport, scene.columns, settle))
+            scrolling_frames['opening'] = opening_frames(scene.window, viewport)
         scene.model.reset_rows(query='', expanded=True)
+        scene.call('jump', 0)
         settle()
+        if scrolling_frames:
+            scrolling_frames.update(scroll_frames(scene.window, viewport))
         memory_all = private_bytes()
         surface_all = surface_state()
         scrolling = {'scroll': lambda: scene.call('scrollBy', 3*28),
@@ -366,7 +587,7 @@ def worker(args):
                   'gpu_status': gpu_status,
                   'frame_note': 'First interval starts at action dispatch (response lower bound); subsequent intervals are frameSwapped gaps. Idle preparation excluded. 60/120 Hz budgets are hypothetical on other refresh rates.',
                   'memory': {'empty': memory_empty, 'open': memory_open, 'all': memory_all, 'end': memory_end},
-                  'samples': samples, 'summary': summary, 'polish_log': polish,
+                  'scroll_frames': scrolling_frames, 'samples': samples, 'summary': summary, 'polish_log': polish,
                   'polish_note': 'Raw Qt renderloop timing messages; layout_changes counts TableView layoutChanged, not CPU polish.',
                   'controls': str(Path(controls.__file__).parent)}
         code = Path(controls.__file__).parent
@@ -423,6 +644,8 @@ def assess_gate(rows):
                 for name, limit in LIMITS.items() if times[name]['median'] > limit]
     if times['scroll']['p95'] > 35:
         failures.append(f'scroll p95 {times["scroll"]["p95"]:.3f} > 35 ms')
+    for row in rows:
+        failures.extend(scroll_failures(row['scroll_frames']))
     worst = max(m['all'] for m in memory)
     if worst > MEMORY_LIMIT:
         failures.append(f'private bytes {worst} > {MEMORY_LIMIT}')
@@ -561,6 +784,8 @@ def main():
                       for name in {r['operation'] for r in rows}}
             summary[f'{size}-{surface}'] = values
             if surface == 'active':
+                for row in selected:
+                    failures.extend(scroll_failures(row['scroll_frames']))
                 for name, limit in LIMITS.items():
                     if values[name]['median'] > limit:
                         failures.append(f'{size}: {name} median {values[name]["median"]:.3f} > {limit}')

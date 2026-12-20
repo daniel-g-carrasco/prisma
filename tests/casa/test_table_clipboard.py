@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The DataTable's hook for a host that cuts and pastes (clipboardActions): without it the table only copies, as
 before; with it Ctrl+X, Ctrl+V and two entries of the row menu ask the host, which owns the change, with the current
-row, the column, whether one cell or whole rows are meant, and the rows chosen."""
+row, the column, the row mode, and the rows chosen."""
 import unittest
 
 import _setup  # noqa: F401
@@ -26,9 +26,9 @@ Item {
     property var calls: []
     function renderedCell(row, column) { return table.view.itemAtCell(Qt.point(column, row)) }
     function say(what, key, column, mode, keys) { calls = calls.concat([[what, key, column, mode, (keys || []).length]]) }
-    function withHost(rowColumn) {
+    function withHost() {
         table.clipboardActions = {
-            rowColumn: rowColumn, cutText: "Cut the cell", cutRowsText: "Cut the rows", pasteText: "Paste here",
+            cutRowsText: "Cut the rows", pasteText: "Paste here",
             marked: () => false, clear: () => false,
             canCut: (key, column, mode, keys) => true,
             cut: (key, column, mode, keys) => say("cut", key, column, mode, keys),
@@ -37,7 +37,9 @@ Item {
         }
     }
     C.DataTable { id: table; objectName: "clipTable"; width: 1000; height: 640; reducedMotion: true
-        model: fixtureModel; columns: fixtureColumns; state: fixtureState }
+        model: fixtureModel; columns: fixtureColumns; state: fixtureState
+        editable: () => true
+        onCopyRequested: (keys, columns, mode) => say("copy", keys[0], columns.length, mode, keys) }
 }
 """
 
@@ -75,14 +77,29 @@ class TableClipboardTests(unittest.TestCase):
         self.assertIsNone(shown(self.s.window, 'contextCut'))
         self.assertIsNone(shown(self.s.window, 'contextPaste'))
 
-    def test_the_host_is_asked_for_one_cell_or_for_the_rows(self):
-        self.assertTrue(self.s.call('withHost', KEYS[0]))
+    def test_copy_cell_is_explicit(self):
+        self.s.call('withHost')
+        self.open_menu(2)
+        item = shown(self.s.window, 'contextCopyCell')
+        gesture.click(self.s.window, item.mapToScene(item.boundingRect().center()).toPoint())
+        self.s.wait()
+        self.assertEqual(self.calls(), [['copy', 'e:2', 1, 'cell', 1]])
+
+    def test_clipboard_shortcuts_always_take_rows(self):
+        self.assertTrue(self.s.call('withHost'))
         gesture.click(self.s.window, self.point(2))                      # one row, a column that is not the rows' own
         self.s.wait()
         gesture.key(self.s.window, Qt.Key.Key_X, CTRL)
         gesture.key(self.s.window, Qt.Key.Key_V, CTRL)
         self.s.wait()
-        self.assertEqual(self.calls(), [['cut', 'e:2', KEYS[1], 'cell', 1], ['paste', 'e:2', KEYS[1], 'cell', 1]])
+        self.assertEqual(self.calls(), [['cut', 'e:2', KEYS[1], 'rows', 1], ['paste', 'e:2', KEYS[1], 'rows', 1]])
+        for row, count in ((2, 1), (3, 2)):
+            if count == 2:
+                gesture.click(self.s.window, self.point(row), modifiers=CTRL)
+            gesture.key(self.s.window, Qt.Key.Key_C, CTRL)
+            self.s.wait()
+            self.assertEqual(self.calls()[-1], ['copy', 'e:2', len(self.t.property('columnMeta').toVariant()), 'rows', count])
+        gesture.click(self.s.window, self.point(2))
         gesture.click(self.s.window, self.point(4), modifiers=CTRL)      # two rows: whole rows, whatever the column
         self.s.wait()
         gesture.key(self.s.window, Qt.Key.Key_X, CTRL)

@@ -1,4 +1,8 @@
 {
+  "DatePicker.qml:radius: Theme.radius.INNER": {
+    "reason": "The day selection and today's outline are a single mark behind the date, without a content mask.",
+    "count": 1
+  },
   "DataTable.qml:radius: Theme.radius.CARD; color: Theme.colors.select_bg; border.width: 1; border.color: Theme.colors.accent": {
     "reason": "The small label that follows the pointer while rows are dragged to a new place (rowsMovable): a mark of the gesture, as the columns' one in DataHeader; no content tree is masked here.",
     "count": 1
@@ -17,10 +21,6 @@
   },
   "Button.qml:Rectangle { anchors.fill: parent; radius: parent.radius; color: \"transparent\"": {
     "reason": "Atomic button skins, hover and focus strokes; no content tree is masked here.",
-    "count": 1
-  },
-  "CardLayout.qml:background: Rectangle { radius: Theme.radius.INNER; color: close.hovered ? Theme.colors.hover : \"transparent\" }": {
-    "reason": "Atomic close-button hover skin in the card heading.",
     "count": 1
   },
   "CheckBox.qml:radius: Theme.radius.INNER": {
