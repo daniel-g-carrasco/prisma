@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 [Setup]
 AppId={{6B75138B-E034-4235-8BBC-291A1AC5AC78}
@@ -48,10 +48,10 @@ Source: "{#Bundle}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cre
 Root: HKA; Subkey: "Software\Classes\Prisma.Document"; ValueType: string; ValueData: "Prisma"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Prisma.Document\DefaultIcon"; ValueType: string; ValueData: "{app}\Prisma.exe,0"
 Root: HKA; Subkey: "Software\Classes\Prisma.Document\shell\open\command"; ValueType: string; ValueData: """{app}\Prisma.exe"" -- ""%1"""
-Root: HKA; Subkey: "Software\Classes\.ifc\OpenWithProgids"; ValueType: none; ValueName: "Prisma.Document"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.ifczip\OpenWithProgids"; ValueType: none; ValueName: "Prisma.Document"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.ifcview\OpenWithProgids"; ValueType: none; ValueName: "Prisma.Document"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.bcfzip\OpenWithProgids"; ValueType: none; ValueName: "Prisma.Document"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ifc\OpenWithProgids"; ValueType: string; ValueName: "Prisma.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ifczip\OpenWithProgids"; ValueType: string; ValueName: "Prisma.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ifcview\OpenWithProgids"; ValueType: string; ValueName: "Prisma.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.bcfzip\OpenWithProgids"; ValueType: string; ValueName: "Prisma.Document"; ValueData: ""; Flags: uninsdeletevalue
 [Icons]
 Name: "{group}\Prisma"; Filename: "{app}\Prisma.exe"
 #endif

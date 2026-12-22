@@ -1,4 +1,6 @@
-Prisma 0.1.0 is the first stable release for Windows and Linux.
+Prisma 0.1.1 is the first stable release for Windows and Linux.
+
+Version 0.1.0 was not distributed.
 
 - Open multiple IFC or IFCZIP models in one 3D view. Browse the model tree, search for objects and inspect properties and quantities.
 - Cut, rotate and align sections, measure geometry and save views tied to the source models.
