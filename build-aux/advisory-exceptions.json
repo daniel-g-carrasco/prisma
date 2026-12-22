@@ -1,0 +1,12 @@
+[
+  {
+    "id": "GHSA-rr9w-vmjp-9cg9",
+    "package": {
+      "ecosystem": "PyPI",
+      "name": "pillow"
+    },
+    "version": "13.0.0",
+    "reason": "ImageMath is not used by Prisma or its IFC engine; local denial of service only; no fixed release yet",
+    "expires": "2027-01-05"
+  }
+]

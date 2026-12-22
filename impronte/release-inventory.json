@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "group": "release-inventory",
+  "upstream_version": "c41d61d8049ac6ebb9fb487a086e5a6956a55480",
+  "mappings": [
+    [
+      "comune/tools/release_inventory.py",
+      "tools/release_inventory.py"
+    ]
+  ],
+  "replacements": [],
+  "files": [
+    {
+      "source": "comune/tools/release_inventory.py",
+      "target": "tools/release_inventory.py",
+      "sha256": "3506f02b0222e17af2acbd19681c534a043f229a5259ac2396bf099349688154",
+      "baseline_version": "c41d61d8049ac6ebb9fb487a086e5a6956a55480"
+    }
+  ]
+}

@@ -12,7 +12,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from base64 import b64decode
 from configparser import ConfigParser
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -20,7 +22,11 @@ from urllib.request import Request, urlopen
 SUFFIX = ".inventory.json"
 SCHEMA = 1
 ARTIFACT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(?:exe|zip|flatpak|tar\.gz|whl)")
+APP_ID = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+")
+ARCH = re.compile(r"[A-Za-z0-9_-]+")
+PAGES_REFS = "repo/refs/heads/app"
 SCANNED = {"PyPI", "Go"}
+ADVISORY_EXCEPTIONS = Path(__file__).resolve().parents[1] / "build-aux/advisory-exceptions.json"
 
 
 def sha256(path):
@@ -35,6 +41,15 @@ def component(ecosystem, name, version):
                for value in (ecosystem, name, version)):
         raise ValueError("invalid component ecosystem, name or version")
     return ecosystem, name, version
+
+
+def extra_components(values):
+    result = []
+    for value in values:
+        kind, named = value.split(":", 1)
+        name, version = named.rsplit("=", 1)
+        result.append(component(kind, name, version))
+    return result
 
 
 def flatpak_components(root, runtime_commit=None):
@@ -67,16 +82,22 @@ def windows_components(path, *, gtk):
 
 
 def make_report(artifact, revision, components, platform):
-    if not ARTIFACT.fullmatch(artifact.name) or not re.fullmatch(r"[a-f0-9]{40}", revision):
-        raise ValueError("invalid artifact name or revision")
-    return {"schema_version": SCHEMA, "artifact": artifact.name, "sha256": sha256(artifact),
+    if not ARTIFACT.fullmatch(artifact.name):
+        raise ValueError("invalid artifact name")
+    return inventory_record(artifact.name, sha256(artifact), revision, components, platform)
+
+
+def inventory_record(name, checksum, revision, components, platform):
+    if not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise ValueError("invalid build revision")
+    return {"schema_version": SCHEMA, "artifact": name, "sha256": checksum,
             "revision": revision, "platform": platform,
             "components": [dict(zip(("ecosystem", "name", "version"), row, strict=True))
                            for row in sorted(set(components))]}
 
 
 def artifact_platform(name):
-    if name.endswith(".flatpak"):
+    if name.endswith((".flatpak", ".ostree-ref")):
         return "flatpak"
     if name.endswith(".tar.gz"):
         return "linux"
@@ -88,6 +109,10 @@ def artifact_platform(name):
 def read_report(path, name, checksum, revision=None):
     with path.open(encoding="utf-8") as stream:
         report = json.loads(stream.read(2_000_000))
+    return verify_report(report, name, checksum, revision)
+
+
+def verify_report(report, name, checksum, revision=None):
     if report["schema_version"] != SCHEMA or report["artifact"] != name:
         raise ValueError(f"{name}: incorrect inventory schema or artifact name")
     if (not re.fullmatch(r"[a-f0-9]{64}", report["sha256"]) or report["sha256"] != checksum):
@@ -105,6 +130,138 @@ def read_report(path, name, checksum, revision=None):
 def check(artifacts, revision=None):
     return [read_report(path.with_name(path.name + SUFFIX), path.name, sha256(path), revision)
             for path in artifacts]
+
+
+def pages_app_refs(pages, app_id):
+    if not APP_ID.fullmatch(app_id):
+        raise ValueError("invalid Flatpak application ID")
+    return pages / PAGES_REFS / app_id
+
+
+def pages_ref(pages, app_id, ref):
+    if ref.is_symlink() or not ref.resolve().is_relative_to(pages.resolve()):
+        raise ValueError("OSTree ref must stay inside the Pages checkout")
+    name, commit, checksum = ostree_identity(app_id, ref.parent.name, ref.read_bytes())
+    return name, pages / "inventories" / (name + SUFFIX), commit, checksum
+
+
+def ostree_identity(app_id, arch, ref_bytes):
+    if not ARCH.fullmatch(arch):
+        raise ValueError("invalid OSTree architecture")
+    if not re.fullmatch(rb"[a-f0-9]{64}\r?\n?", ref_bytes):
+        raise ValueError("invalid OSTree commit ref")
+    name = f"{app_id}-{arch}-stable.ostree-ref"
+    # The OSTree text ref may be read from a Windows checkout with CRLF.
+    commit = ref_bytes.decode("ascii").strip()
+    checksum = hashlib.sha256(commit.encode("ascii")).hexdigest()
+    return name, commit, checksum
+
+
+def create_pages_report(pages, app_id, revision, components):
+    runtime = next(name for ecosystem, name, _ in components if ecosystem == "Flatpak")
+    arch = runtime.split("/")[1]
+    ref = pages_app_refs(pages, app_id) / arch / "stable"
+    name, path, commit, checksum = pages_ref(pages, app_id, ref)
+    report = inventory_record(name, checksum, revision, components, "flatpak")
+    report["ostree_commit"] = commit
+    if not path.resolve().is_relative_to(pages.resolve()) or path.is_symlink():
+        raise ValueError("OSTree inventory must stay inside the Pages checkout")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent,
+                                     delete=False) as stream:
+        json.dump(report, stream, indent=2)
+        stream.write("\n")
+    Path(stream.name).replace(path)
+    print(path)
+
+
+def pages_reports(pages, app_id):
+    refs = sorted(pages_app_refs(pages, app_id).glob("*/stable"))
+    if not refs:
+        raise ValueError(f"{app_id}: no published OSTree stable refs")
+    reports = []
+    for ref in refs:
+        name, path, commit, checksum = pages_ref(pages, app_id, ref)
+        if path.is_symlink() or not path.resolve().is_relative_to(pages.resolve()):
+            raise ValueError("OSTree inventory must stay inside the Pages checkout")
+        report = read_report(path, name, checksum)
+        if report["ostree_commit"] != commit:
+            raise ValueError(f"{name}: published OSTree commit differs from the inventory")
+        reports.append(report)
+    print(f"Verified {len(reports)} inventories against published OSTree refs.")
+    return reports
+
+
+def repository_path(repo):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or any(
+            part in {".", ".."} for part in repo.split("/")):
+        raise ValueError("invalid repository name")
+    return f"repos/{repo}"
+
+
+def github_json(endpoint, *, optional=False):
+    result = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True, encoding="utf-8", check=False)
+    if result.returncode:
+        if optional and "(HTTP 404)" in result.stderr:
+            return None
+        raise ValueError(f"cannot read GitHub resource {endpoint}: {result.stderr.strip()}")
+    return json.loads(result.stdout)
+
+
+def contents_blob(entry, *, limit):
+    if entry.get("type") != "file" or entry.get("encoding") != "base64":
+        raise ValueError("expected a base64 GitHub Contents file")
+    raw = b64decode("".join(entry["content"].split()), validate=True)
+    if len(raw) > limit:
+        raise ValueError("GitHub Contents file exceeded the expected size")
+    return raw
+
+
+def github_pages_reports(repo, app_id=None):
+    path = repository_path(repo)
+    ref = github_json(f"{path}/git/ref/heads/gh-pages", optional=True)
+    if ref is None:
+        github_json(path)
+        print("No gh-pages branch published yet.")
+        return []
+    revision = ref["object"]["sha"]
+    if not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise ValueError("invalid Pages commit")
+
+    def contents(relative, *, optional=False):
+        return github_json(f"{path}/contents/{relative}?ref={revision}", optional=optional)
+
+    listing = contents(PAGES_REFS, optional=True)
+    if listing is None:
+        if app_id:
+            raise ValueError(f"{app_id}: no published OSTree stable refs")
+        print("No OSTree app refs published on Pages yet.")
+        return []
+    apps = [app_id] if app_id else [entry["name"] for entry in listing if entry["type"] == "dir"]
+    reports = []
+    for app in sorted(apps):
+        if not APP_ID.fullmatch(app):
+            raise ValueError("invalid Flatpak app ID in Pages")
+        app_path = f"{PAGES_REFS}/{app}"
+        for entry in contents(app_path):
+            if entry["type"] != "dir":
+                continue
+            arch = entry["name"]
+            if not ARCH.fullmatch(arch):
+                raise ValueError("invalid OSTree architecture in Pages")
+            stable = contents(f"{app_path}/{arch}/stable", optional=True)
+            if stable is None:
+                continue
+            name, commit, checksum = ostree_identity(app, arch, contents_blob(stable, limit=128))
+            raw = contents_blob(contents(f"inventories/{name}{SUFFIX}"), limit=500_000)
+            report = verify_report(json.loads(raw), name, checksum)
+            if report["ostree_commit"] != commit:
+                raise ValueError(f"{name}: published OSTree commit differs from the inventory")
+            reports.append(report)
+    if not reports:
+        raise ValueError("no stable OSTree inventories could be verified")
+    print(f"Verified {len(reports)} inventories against OSTree refs at Pages commit {revision}.")
+    return reports
 
 
 def osv(payload):
@@ -154,18 +311,13 @@ def publishable_artifact(name):
 
 
 def release_reports(repo, tag):
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
-        raise ValueError("invalid repository name")
+    path = repository_path(repo)
     endpoint = "tags/" + quote(tag, safe="") if tag else "latest"
-    result = subprocess.run(["gh", "api", f"repos/{repo}/releases/{endpoint}"],
-                            capture_output=True, text=True, encoding="utf-8", check=False)
-    if result.returncode:
-        if not tag and "(HTTP 404)" in result.stderr:
-            subprocess.run(["gh", "api", f"repos/{repo}", "--silent"], check=True)
-            print("No stable release published yet.")
-            return []
-        raise ValueError("cannot read GitHub release metadata")
-    release = json.loads(result.stdout)
+    release = github_json(f"{path}/releases/{endpoint}", optional=not tag)
+    if release is None:
+        github_json(path)
+        print("No stable release published yet.")
+        return []
     if release["draft"] or release["prerelease"]:
         raise ValueError("artifact auditing expects a published stable release")
     assets = {item["name"]: item for item in release["assets"] if item["state"] == "uploaded"}
@@ -189,7 +341,56 @@ def release_reports(repo, tag):
         return reports
 
 
-def report_advisories(reports):
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key in advisory exceptions: {key!r}")
+        result[key] = value
+    return result
+
+
+def read_advisory_exceptions(path):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise
+        return {}
+    rows = json.loads(text, object_pairs_hook=unique_object)
+    if not isinstance(rows, list):
+        raise ValueError("advisory exceptions must be a JSON list")
+
+    today = datetime.now(UTC).date()
+    exceptions = {}
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"id", "package", "version", "reason", "expires"}:
+            raise ValueError("invalid advisory exception fields")
+        package = row["package"]
+        if not isinstance(package, dict) or set(package) != {"ecosystem", "name"}:
+            raise ValueError("invalid advisory exception package")
+        advisory, version, reason, expires = (row[key] for key in ("id", "version", "reason", "expires"))
+        kind, name = package["ecosystem"], package["name"]
+        if not all(isinstance(value, str) for value in (advisory, version, reason, expires, kind, name)):
+            raise ValueError("advisory exception fields must be strings")
+        if kind not in SCANNED or not re.fullmatch(r"[A-Za-z0-9-]+", advisory):
+            raise ValueError("invalid advisory exception ecosystem or identifier")
+        if not reason.strip() or not reason.isprintable():
+            raise ValueError("advisory exception needs a printable reason")
+        expiration = date.fromisoformat(expires)
+        if expiration.isoformat() != expires:
+            raise ValueError("advisory exception expiration must be YYYY-MM-DD")
+        key = (*component(kind, name, version), advisory)
+        label = " ".join(key)
+        if expiration <= today:
+            raise ValueError(f"expired advisory exception: {label} ({expires})")
+        if key in exceptions:
+            raise ValueError(f"duplicate advisory exception: {label}")
+        exceptions[key] = reason, expires
+    return exceptions
+
+
+def report_advisories(reports, *, exceptions=None):
     components = {component(row["ecosystem"], row["name"], row["version"])
                   for report in reports for row in report["components"]}
     unscanned = sorted({kind for kind, _, _ in components} - SCANNED)
@@ -198,9 +399,22 @@ def report_advisories(reports):
     count = sum(kind in SCANNED for kind, _, _ in components)
     print(f"Components eligible for OSV lookup: {count}.")
     findings = advisories(components)
+    exceptions = {} if exceptions is None else exceptions
+    unmatched = exceptions.keys() - set(findings)
+    if unmatched:
+        raise ValueError("unmatched advisory exceptions: " + ", ".join(" ".join(row) for row in sorted(unmatched)))
+
+    blocked = False
     for kind, name, version, advisory in findings:
-        print(f"{kind} {name} {version}: https://osv.dev/vulnerability/{advisory}")
-    return int(bool(findings))
+        finding = f"{kind} {name} {version}: https://osv.dev/vulnerability/{advisory}"
+        exception = exceptions.get((kind, name, version, advisory))
+        if exception is None:
+            print(finding)
+            blocked = True
+        else:
+            reason, expires = exception
+            print(f"Accepted advisory exception (expires {expires} UTC): {finding}. Reason: {reason}")
+    return int(blocked)
 
 
 def main(argv=None):
@@ -211,28 +425,49 @@ def main(argv=None):
     sources = create.add_mutually_exclusive_group()
     for source in ("gtk-inventory", "qt-inventory", "linux-inventory", "wheel-inventory", "flatpak"):
         sources.add_argument("--" + source, type=Path)
-    create.add_argument("--component", action="append", default=[], metavar="ECOSYSTEM:NAME=VERSION")
     verify = commands.add_parser("check")
     verify.add_argument("--revision")
     audit = commands.add_parser("audit")
     release = commands.add_parser("release")
     release.add_argument("--repo", required=True)
     release.add_argument("--tag")
+    pages_create = commands.add_parser("pages-create")
+    pages_create.add_argument("--revision", required=True)
+    pages_create.add_argument("--flatpak", type=Path, required=True)
+    for mode in (create, pages_create):
+        mode.add_argument("--component", action="append", default=[], metavar="ECOSYSTEM:NAME=VERSION")
+    pages_audit = commands.add_parser("pages-audit")
+    pages_create.add_argument("--pages", type=Path, required=True)
+    pages_create.add_argument("--app-id", required=True)
+    pages_audit.add_argument("--app-id")
+    location = pages_audit.add_mutually_exclusive_group(required=True)
+    location.add_argument("--pages", type=Path)
+    location.add_argument("--repo")
     for mode in (create, verify, audit):
         mode.add_argument("artifacts", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.command == "release":
             return report_advisories(release_reports(args.repo, args.tag))
+        if args.command == "pages-create":
+            components = flatpak_components(args.flatpak) + extra_components(args.component)
+            create_pages_report(args.pages, args.app_id, args.revision, components)
+            return 0
+        if args.command == "pages-audit":
+            if args.repo:
+                return report_advisories(github_pages_reports(args.repo, args.app_id))
+            apps = [args.app_id] if args.app_id else sorted(
+                path.name for path in (args.pages / PAGES_REFS).iterdir() if path.is_dir())
+            if not apps:
+                raise ValueError("no OSTree apps found in Pages")
+            return report_advisories([report for app in apps for report in pages_reports(args.pages, app)])
         if args.command in ("check", "audit"):
             reports = check(args.artifacts, getattr(args, "revision", None))
             print(f"Verified {len(reports)} inventories against the local artifacts.")
-            return report_advisories(reports) if args.command == "audit" else 0
-        components = []
-        for value in args.component:
-            kind, named = value.split(":", 1)
-            name, version = named.rsplit("=", 1)
-            components.append(component(kind, name, version))
+            if args.command == "audit":
+                return report_advisories(reports, exceptions=read_advisory_exceptions(ADVISORY_EXCEPTIONS))
+            return 0
+        components = extra_components(args.component)
         if args.flatpak:
             components.extend(flatpak_components(args.flatpak))
         if path := args.gtk_inventory or args.qt_inventory or args.linux_inventory or args.wheel_inventory:
