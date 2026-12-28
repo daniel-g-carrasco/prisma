@@ -22,6 +22,12 @@
   <url type="bugtracker">https://github.com/daniel-g-carrasco/prisma/issues</url>
   <url type="vcs-browser">https://github.com/daniel-g-carrasco/prisma</url>
   <releases>
+    <release version="0.1.2" date="2026-12-29">
+      <description>
+        <p>The 3D view stays in place while you drag a side or bottom panel. The view resizes once when you release the edge, preserving your zoom and camera position.</p>
+        <p xml:lang="it">La vista 3D resta ferma mentre trascini il bordo di una scheda laterale o inferiore. Al rilascio si ridimensiona una volta sola, mantenendo lo zoom e la posizione della camera.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-22">
       <description>
         <p>First stable release with multi-model IFC viewing, measurement, section tools, revision comparison and BCF issues.</p>

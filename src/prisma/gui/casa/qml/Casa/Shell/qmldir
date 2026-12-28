@@ -11,6 +11,7 @@ PhaseSplitButton 1.0 PhaseSplitButton.qml
 PhaseToolButton 1.0 PhaseToolButton.qml
 PropertiesPanel 1.0 PropertiesPanel.qml
 RecoveryDialog 1.0 RecoveryDialog.qml
+ResizeViewport 1.0 ResizeViewport.qml
 StatusButton 1.0 StatusButton.qml
 TitleBar 1.0 TitleBar.qml
 WorkBar 1.0 WorkBar.qml

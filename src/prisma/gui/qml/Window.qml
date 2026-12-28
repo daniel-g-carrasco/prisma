@@ -19,6 +19,7 @@ Workbench {
     property bool profiles: false
     readonly property var scene: viewport.item
 
+    viewportPages: scene ? ["model"] : []
     title: viewer.modelNames ? viewer.modelNames + " | Prisma" : "Prisma"
     width: Math.min(Screen.desktopAvailableWidth, Theme.size.READING * 3.5)
     height: Math.min(Screen.desktopAvailableHeight * 0.9, Math.round(width * 0.7))

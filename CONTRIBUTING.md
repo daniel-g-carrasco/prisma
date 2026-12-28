@@ -28,7 +28,8 @@ Add `--language it` to launch the Italian interface. Use `python -m prisma --hel
 
 ## Desktop packages
 
-Run the [desktop build](.github/workflows/build.yml) manually for unsigned artifacts. Only a stable version tag matching both version declarations invokes the [release workflow](.github/workflows/release.yml). It checks the inventories, signs each file with minisign, includes the release tag in the signed comment and verifies the signatures before publication. A separate publisher imports the verified bundle into the shared Flatpak repository at flatpak.neistar.com.
+Run the [desktop build](.github/workflows/build.yml) manually for unsigned artifacts. Only a stable version tag matching both version declarations invokes the [release workflow](.github/workflows/release.yml). It checks the inventories, signs each file with minisign, includes the release tag in the signed comment and verifies the signatures before publication. A separate publisher imports the verified bundle into the shared Flatpak repository.
+For a new installation from that repository, use the `neitela` remote with the descriptor `https://flatpak.neitela.com/neitela.flatpakrepo`. If you already have the `neistar` remote, keep using it without adding `neitela`.
 
 Protect main and stable tags. Require reviewers for the release environment and keep MINISIGN_SECRET_KEY in that environment only. The verification key comes from the approved app revision. The shared publisher manages the repository signing key. Both signed desktop file lists include native libraries. The separate signing tool record identifies the binaries used. These lists provide traceability only, with no OSV coverage for native libraries.
 

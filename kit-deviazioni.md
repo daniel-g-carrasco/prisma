@@ -9548,8 +9548,17 @@ Presa unica sul titolo intero e sulle linguette, compresi i margini. Il corpo ri
 -    }
 ```
 
+<!-- Shell/ResizeViewport.qml -->
+### Shell/ResizeViewport.qml
+
+28/12/2026. Nuovo componente condiviso con Meridiana. La copia originale fornita per Casa
+si trova in `provenance/casa/20261228/Shell/ResizeViewport.qml` nello stesso archivio.
+Compensa il movimento del pannello senza intervenire sulla camera.
+
 <!-- Shell/Workbench.qml -->
 ### Shell/Workbench.qml
+
+28/12/2026. Le pagine indicate in `viewportPages` mantengono posizione e dimensioni della vista mentre si trascina un bordo del centro. Al rilascio o annullamento riprendono la geometria corrente.
 
 18/12/2026. La scheda portata esce subito dal gruppo e si solleva da sola, col suo titolo sopra la foto del corpo. Le disposizioni salvate con schede ritirate restano valide e la scheda che le nomina in groupWith ne prende il posto.
 
@@ -9563,11 +9572,13 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 @@ -8 +8 @@
 -import "../../.." as Prototype
 +import Casa.Dialogs as D
-@@ -11,0 +12,30 @@
+@@ -11,0 +12,32 @@
 +    required property var controller
 +    property var shell: controller.scaffold
 +    // A former split page retains its divider shares. Other pages use dock extents.
 +    property var splitPages: []
++    // Only these pages keep their scene coordinates while a dock edge moves.
++    property list<string> viewportPages: []
 +    // Hosts can reveal a card without toggling it closed, e.g. on navigation.
 +    signal panelSelected(string id)
 +    function revealPanel(id) {
@@ -9594,28 +9605,28 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +    property Component footerSlot: null
 +    readonly property real bottomMargin: Theme.layout.GAP
 +    readonly property real tabMargin: Theme.layout.GAP
-@@ -13,2 +43,2 @@
+@@ -13,2 +45,2 @@
 -    width: 1600; height: 960; minimumWidth: 800; minimumHeight: 560
 -    visible: false; title: L.title; color: Theme.colors.window
 +    width: 1600; height: 960; minimumWidth: 600; minimumHeight: 560
 +    visible: false; title: shell.words.title; color: Theme.colors.window
-@@ -18 +48 @@
+@@ -18 +50 @@
 -        shell.closeRequested()
 +        close.accepted = controller.request_close()
-@@ -21 +51,4 @@
+@@ -21 +53,4 @@
 -    property string phase: "model"
 +    property string phase: controller.currentPage
 +    property string displayedPhase: phase
 +    // the page whose workspace is in place: until then the pages keep the size they had (the PhaseLoaders below)
 +    property string settledPhase: phase
-@@ -23 +55,0 @@
+@@ -23 +57,0 @@
 -    property string displayedPhase: "model"
-@@ -26,2 +58,2 @@
+@@ -26,2 +60,2 @@
 -        const ids = shell.phases.map(p => p.id)
 -        leavingPhase = !Theme.reducedMotion && !fileShown && ids.includes(phase) && ids.includes(displayedPhase) && phase !== displayedPhase ? displayedPhase : ""
 +        const ids = controller.pagesShown
 +        leavingPhase = Theme.phaseMotion && !fileShown && ids.includes(phase) && ids.includes(displayedPhase) && phase !== displayedPhase ? displayedPhase : ""
-@@ -36,14 +68,7 @@
+@@ -36,14 +70,7 @@
 -    Connections { target: Theme; function onReducedMotionChanged() { if (Theme.reducedMotion) { phaseExit.stop(); root.leavingPhase = "" } } }
 -    property var visitedPhases: ["model"]
 -    // The pages of the other phases are made a little at a time once the window is up, so that the first time a phase
@@ -9637,7 +9648,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +    // put at once, and the page follows the centre only when it is in place (settledPhase): no page follows it while
 +    // the handler moves the panels, whatever order the bindings of `shown` are told in.
 +    onPhaseChanged: { settledPhase=""; workspace.allowPanels(phase); const leaving=displayedPhase, coming=phase; if(leaving) workspace.switchPage(leaving, coming); phaseChanging(); M.Help.close(); workspace.arrangementChanged(); arrangeTimer.restart(); settledPhase=phase; phaseSelected(phase) }
-@@ -51,15 +76,228 @@
+@@ -51,15 +78,228 @@
 -    // Plant opens on the plan alone, as in the Widgets; its 3D and split are chosen there (R402) and kept for the phase.
 -    property var viewOfPhase: ({plant:"plan"})
 -    property string viewPhase: "model"
@@ -9881,7 +9892,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +    function beginVeil() { fileVeil.t=0; fileVeil.waitFrames=1; fileVeil.running=true; root.requestUpdate() }
 +    property bool projectDirty: controller.fileController.dirty
 +    onFileOpenChanged: { beginVeil(); M.Help.close() }
-@@ -68,28 +305,0 @@
+@@ -68,28 +307,0 @@
 -    // R483: the old page as a still picture over the window (backend/shell_motion.FileMotion.cover), faded out once the
 -    // new page under it has been drawn (the first frame after the change), then frame by frame (at most 12 % in one, so a
 -    // slow frame slows it and does not skip it), Theme.motion.FAST with a soft end. R521 (Daniel 07/11/2026: «nello
@@ -9910,7 +9921,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 -    function stopFileMotion() { fileVeil.running=false }
 -    // R23 F6 (docs/studio/39-contratto-backend-qml.md): the backend's requests to the window, answered here; the items
 -    // are visited by name in QML (findNamed, in order, as AssistantHost.find), never from Python
-@@ -108,17 +317,0 @@
+@@ -108,17 +319,0 @@
 -    Connections {
 -        target: shell
 -        function onViewModeRequested(mode) { root.viewMode = mode }
@@ -9928,15 +9939,15 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 -    }
 -    Binding { target: shell; property: "planStatus"; value: root.planItem && root.planItem.statusText !== undefined ? root.planItem.statusText : "" }
 -    Binding { target: root.planItem; property: "viewMode"; value: root.viewMode; when: !!root.planItem && root.planItem.viewMode !== undefined }
-@@ -128,0 +322,3 @@
+@@ -128,0 +324,3 @@
 +    // the Python filter of the shell (alt.AltTap) is there: it alone tells a tap, since it sees the keys a shortcut
 +    // takes before this item (Alt+Down, 21/11/2026); the handler below opened the menus after them
 +    property bool altFilter: false
-@@ -142 +338,2 @@
+@@ -142 +340,2 @@
 -        if(event.key===Qt.Key_Alt && altArmed && !workspace.draggedPanel) { altArmed=false; event.accepted=true; altTapped() }
 +        if(event.key===Qt.Key_Alt && altArmed && !altFilter && !workspace.draggedPanel) { altArmed=false; event.accepted=true; altTapped() }
 +        else if(event.key===Qt.Key_Alt) altArmed=false
-@@ -177,15 +373,0 @@
+@@ -177,15 +375,0 @@
 -    // R597: the phase shown, for the help of the card's «?» (help_part.HelpBook.cardKey)
 -    Binding { target: typeof helpBook !== "undefined" ? helpBook : null; property: "phase"; value: root.phase; when: target !== null }
 -    property bool helpOpen: false
@@ -9952,10 +9963,10 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 -        helpMoveTimer.restart()
 -    }
 -    Timer { id: helpMoveTimer; interval: Theme.motion.SLOW; onTriggered: root.helpMoving=false }
-@@ -193 +375 @@
+@@ -193 +377 @@
 -    property string viewMode: "both"
 +    property string viewMode: "page"
-@@ -196,7 +378 @@
+@@ -196,7 +380 @@
 -    readonly property real panelMinimum: (phase === "plant" ? 237 : 284) * Theme.type.BODY / 13
 -    property int checkCount: backend.checkRows.length
 -    property var partSources: ({})
@@ -9964,11 +9975,11 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 -    property var planItem: planLoader.item
 -    property var chartItem: chart
 +    readonly property real panelMinimum: 284 * Theme.type.BODY / 13
-@@ -204,2 +380 @@
+@@ -204,2 +382 @@
 -    property var sceneItem: sceneLoader.item     // the 3D view and the central panel, for Meridio's home (AssistantHost)
 -    property var centralItem: central
 +    property var partSources: shell.partSources
-@@ -211,0 +387,10 @@
+@@ -211,0 +389,10 @@
 +    // services["workspaces"] (scaffold.py): each page its own workspace, its panels and their arrangement remembered
 +    // apart (Daniel 21/11/2026); without it one workspace for the window, as Meridiana
 +    readonly property bool pageWorkspaces: shell.panelMemory==="page"
@@ -9979,7 +9990,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +    readonly property var pagePanels: shell.pagePanels
 +    readonly property var pageSpans: shell.pageSpans
 +    function onPage(id, page) { const list=pagePanels[page]; return !list || list.indexOf(id)>=0 }
-@@ -213,5 +398,30 @@
+@@ -213,5 +400,30 @@
 -    function savedLayout() { return {layout: cleanScreen && cleanLayout ? cleanLayout : workspace.snapshot(), shapes: shapeLayouts, dialogs: M.DialogSizes.sizes} }
 -    // R549: the saved state comes with Project and Properties shown on their sides (shell_state.at_start); Checks as
 -    // the window's height wants it, as at the first start
@@ -10015,12 +10026,12 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +    // the restores asked before the workspace was ready, in their order, a turn later (after the workspace's own)
 +    property var restoresAsked: []
 +    M.Later { id: restoreLater; onTriggered: { const asked = root.restoresAsked; root.restoresAsked = []; for (const state of asked) root.applyLayout(state) } }
-@@ -219,2 +429,2 @@
+@@ -219,2 +431,2 @@
 -    onWidthChanged: arrangeTimer.restart()
 -    onHeightChanged: arrangeTimer.restart()
 +    onWidthChanged: { arrangeTimer.restart(); controller.dialogController.set_bounds(width, height) }
 +    onHeightChanged: { arrangeTimer.restart(); controller.dialogController.set_bounds(width, height) }
-@@ -222 +432,11 @@
+@@ -222 +434,11 @@
 -    Timer { id: arrangeTimer; interval: Theme.motion.NORMAL; onTriggered: root.arrange() }
 +    Timer { id: arrangeTimer; interval: Theme.motion.NORMAL; onTriggered: {
 +        root.arrange()
@@ -10033,24 +10044,24 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            first.sizeForPreparation()
 +        }
 +    } }
-@@ -231 +451,5 @@
+@@ -231 +453,5 @@
 -        const next=shell.layoutFor(width,height,phase,{previous:was,toolbar:toolbarMode==="icons" ? "icons" : "text",needs:phaseHeader.layoutNeeds,columns:[workspace.leftExtent,workspace.rightExtent],checks:workspace.bottomExtent,pins:shapePins[was.shape || ""] || {}})
 +        // a bar mode fixed by the host ("under", "beside": ShellController.bind) is what the bar shows, so the
 +        // arrangement takes it as chosen and never says «the icons alone» while the words stay (the showcase, 20/11/2026)
 +        const fixedBar=toolbarMode==="under" || toolbarMode==="beside" ? {bar:toolbarMode} : {}
 +        const next=shell.layoutFor(width,height,phase,{previous:was,toolbar:toolbarMode==="icons" ? "icons" : "text",needs:phaseHeader.layoutNeeds,columns:[workspace.leftExtent,workspace.rightExtent],checks:workspace.bottomExtent,pins:Object.assign({},shapePins[was.shape || ""] || {},fixedBar)})
 +        if(pageWorkspaces) { arrangementInfo=next; return }
-@@ -234,2 +458,2 @@
+@@ -234,2 +460,2 @@
 -            if(was.shape) shapeLayouts[was.shape]=before
 -            if(shapeLayouts[next.shape]) { workspace.put(shapeLayouts[next.shape]); remembered=true; sideProject(next.panels,false) }
 +            if(was.shape) shapeLayouts[shapeKey(was.shape)]=before
 +            if(workspace.validLayout(shapeLayouts[shapeKey(next.shape)])) { workspace.put(shapeLayouts[shapeKey(next.shape)]); remembered=true; sideProject(next.panels,false) }
-@@ -258,2 +482,2 @@
+@@ -258,2 +484,2 @@
 -        if(panels==="together" && project.zone==="left") project.zone="right"
 -        else if(back && panels==="apart" && project.zone==="right") project.zone="left"
 +        if(panels==="together" && project.zone==="left") { workspace.unstack(project.panelId); project.zone="right" }
 +        else if(back && panels==="apart" && project.zone==="right") { workspace.unstack(project.panelId); project.zone="left" }
-@@ -275,22 +499,15 @@
+@@ -275,22 +501,15 @@
 -    property string inspectorTitle: phase==="plant" ? L.plant : phase==="report" ? L.deliverables : ["production","consumption","economics"].includes(phase) ? L.data : L.properties
 -    function showPhase(value) { if(typeof motion!=="undefined" && motion) motion.phase(value, phase, fileOpen); else { fileOpen=false; phase=value } }
 -    function openObjects() { if (objectPicker.visible) objectPicker.close(); else objectPicker.openFrom(phaseHeader.objectTool) }
@@ -10088,11 +10099,11 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +        else if (command === "menu_bar") altTapped()
 +        else if (command === "fullscreen") controller.frameController.toggle_fullscreen()
 +    }
-@@ -297,0 +515,3 @@
+@@ -297,0 +517,3 @@
 +    property bool escTaken: false
 +    Shortcut { sequence: "Esc"; enabled: !root.escTaken; onActivated: { if(M.Help.close()) return; if(root.fileOpen) controller.show_view("pages"); else if(root.menuOpen && !root.menuAlways) { root.menuOpen=false; root.returnFocus() } else workspace.cancelDrag() } }
 +    Connections { target: shell; function onCommandRequested(command) { root.runCommand(command) } }
-@@ -305,43 +525,2 @@
+@@ -305,43 +527,2 @@
 -        M.MenuItem { text: L.tools; checkable: true; checked: root.toolsShown; onTriggered: root.toolsShown=!root.toolsShown }
 -    }
 -    // R375: the picker of 3D objects hangs from its tool button (PhaseHeader.objectTool); the command toggles it
@@ -10138,22 +10149,22 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 -    Shortcut { sequence: "Esc"; enabled: !root.escTaken; onActivated: { if(M.Help.close()) return; if(root.fileOpen) root.fileOpen=false; else if(root.menuOpen && !root.menuAlways) { root.menuOpen=false; root.returnFocus() } else { root.helpOpen=false; workspace.cancelDrag(); shell.escape() } } }
 +        M.MenuItem { text: shell.words.tools; checkable: true; checked: root.toolsShown; onTriggered: root.toolsShown=!root.toolsShown }
 +    }
-@@ -362,0 +542,2 @@
+@@ -362,0 +544,2 @@
 +        TitleBar { width: root.width; controller: root.controller
 +            visible: controller.frameController.mode === "casa"; height: visible ? implicitHeight : 0 }
-@@ -365 +546,5 @@
+@@ -365 +548,5 @@
 -            height: root.menuOpen ? Theme.size.CONTROL : 0
 +            // Daniel 21/11/2026 («la comparsa della barra menu Alt è molto scattosa e lenta», over a table of 50,000
 +            // rows): its room is taken and given back in one step, so the page is laid out once; the bar comes and
 +            // goes by its opacity and a slide, with the kit's duration and curve (before, its height grew frame by
 +            // frame and every frame laid out the page and its table again)
 +            height: root.menuOpen || menusFade.running ? Theme.size.CONTROL : 0
-@@ -367 +552,3 @@
+@@ -367 +554,3 @@
 -            Behavior on height { NumberAnimation { duration: Theme.motion.NORMAL; easing.type: Theme.motion.EASE } }
 +            opacity: root.menuOpen ? 1 : 0
 +            Behavior on opacity { NumberAnimation { id: menusFade; duration: Theme.reducedMotion ? 0 : Theme.motion.NORMAL; easing.type: Theme.motion.EASE } }
 +            transform: Translate { y: (menus.opacity-1)*Theme.space.S }
-@@ -403,4 +590,5 @@
+@@ -403,4 +592,5 @@
 -                                text: modelData.text; shortcutText: modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && shell.commandEnabled[modelData.id]!==false
 -                                // R646: Full screen says it is on with the check of the menus
 -                                // (not checkable: a click would break the binding; the window's state says it)
@@ -10163,35 +10174,35 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                                // R646: Full screen says it is on with the check of the menus, and so does a command
 +                                // with two states (Command.checked); not checkable: a click would break the binding
 +                                checked: modelData.id==="fullscreen" && root.visibility===Window.FullScreen || commandStates[modelData.id]?.checked===true
-@@ -416 +604,2 @@
+@@ -416 +606,2 @@
 -                                        text: modelData.text; shortcutText: modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && shell.commandEnabled[modelData.id]!==false
 +                                        text: modelData.text; shortcutText: commandStates[modelData.id]?.note || modelData.keys.join(", "); tip: modelData.tip; enabled: modelData.enabled && commandStates[modelData.id]?.enabled!==false
 +                                        checked: commandStates[modelData.id]?.checked===true
-@@ -433 +622 @@
+@@ -433 +624 @@
 -            trailingCanMove: views.shown         // R553: above the views when the bar has no room; no views, it stays
 +            trailingCanMove: false         // R553: above the views when the bar has no room; no views, it stays
-@@ -435 +624 @@
+@@ -435 +626 @@
 -            selectedTool: root.planItem ? root.planItem.tool : ""
 +            selectedTool: ""
-@@ -437 +626 @@
+@@ -437 +628 @@
 -            barMode: root.toolbarMode==="auto" ? (root.arrangementInfo.bar || (root.height < shell.metrics.lowWindow ? "beside" : "under")) : root.toolbarMode
 +            preferredMode: root.toolbarMode==="auto" ? (root.arrangementInfo.bar || (root.height < shell.metrics.lowWindow ? "beside" : "under")) : root.toolbarMode
-@@ -439 +628 @@
+@@ -439 +630 @@
 -            onFileRequested: root.fileOpen=!root.fileOpen
 +            onFileRequested: controller.show_view(root.fileOpen ? "pages" : "file")
-@@ -448,0 +638 @@
+@@ -448,0 +640 @@
 +            Component.onCompleted: M.ControlMetrics.watchTouchpad(this)
-@@ -451 +641 @@
+@@ -451 +643 @@
 -                Repeater { model: sideTools.visible ? shell.phases.find(p=>p.id===root.phase).groups : []
 +                Repeater { model: sideTools.visible ? phaseHeader.phases.find(p=>p.id===root.phase).groups : []
-@@ -458,0 +649,3 @@
+@@ -458,0 +651,3 @@
 +                                // R731: as on the bar (PhaseHeader), the face's command whose job runs
 +                                readonly property string busyTip: typeof work !== "undefined" && work !== null
 +                                    ? work.busyCommands[face.command] || "" : ""
-@@ -463,0 +657,2 @@
+@@ -463,0 +659,2 @@
 +                                        tipHost: sideLoader
 +                                        disabledReason: commandStates[sideLoader.face.command]?.note || ""
-@@ -465,4 +660,6 @@
+@@ -465,4 +662,6 @@
 -                                        text: sideLoader.face.label
 -                                        iconName: sideLoader.face.icon; tip: sideLoader.face.tip
 -                                        enabled: sideLoader.face.enabled && shell.commandEnabled[sideLoader.face.command]!==false
@@ -10202,31 +10213,32 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                                        busyTip: sideLoader.busyTip
 +                                        enabled: !busy && sideLoader.face.enabled && commandStates[sideLoader.face.command]?.enabled!==false
 +                                        active: phaseHeader.toolMatches(sideLoader.face.command) || commandStates[sideLoader.face.command]?.checked===true
-@@ -475,0 +673,2 @@
+@@ -475,0 +675,2 @@
 +                                        tipHost: sideLoader
 +                                        disabledReason: commandStates[sideLoader.face.command]?.note || ""
-@@ -478 +677 @@
+@@ -478 +679 @@
 -                                        iconName: sideLoader.face.icon; tip: sideLoader.face.faceTip
 +                                        iconName: commandStates[sideLoader.face.command]?.currentIcon || sideLoader.face.icon; tip: sideLoader.face.faceTip
-@@ -479,0 +679 @@
+@@ -479,0 +681 @@
 +                                        busyTip: sideLoader.busyTip
-@@ -481,3 +681,3 @@
+@@ -481,3 +683,3 @@
 -                                        mainEnabled: sideLoader.face.enabled && shell.commandEnabled[sideLoader.face.command]!==false
 -                                        active: phaseHeader.toolMatches(sideLoader.face.command)
 -                                        stripActive: sideLoader.family.some(t=>t.command!==sideLoader.face.command && phaseHeader.toolMatches(t.command))
 +                                        mainEnabled: !busyTip && sideLoader.face.enabled && commandStates[sideLoader.face.command]?.enabled!==false
 +                                        active: phaseHeader.toolMatches(sideLoader.face.command) || commandStates[sideLoader.face.command]?.checked===true
 +                                        stripActive: sideLoader.family.some(t=>t.command!==sideLoader.face.command && (phaseHeader.toolMatches(t.command) || commandStates[t.command]?.checked===true))
-@@ -512,0 +713,4 @@
+@@ -512,0 +715,4 @@
 +        // set with the page (allowPanels): read in a binding of the cards' geometry, the page started its change
 +        // handler in the middle of it (a binding loop)
 +        property bool bottomUnderCenter: shell.bottomSpan==="center"
 +        readonly property real centreShare: 0.6
-@@ -526 +730,34 @@
+@@ -526 +732,41 @@
 -        property var panels: [project, properties, checks]
 +        // R37 (Meridiana d338e66f): an edge or the line between two cards is being dragged: the cards hold what they
 +        // show (DockPanel.held), the page in the middle keeps its size and is laid out once at the release
 +        property bool resizing: false
++        property string viewportPage: ""
 +        // Daniel 21/11/2026 («vorrei che il contenuto si spostasse dinamicamente... come Electron»): the content follows
 +        // the border live; what costs (the tables' heights and wrapped texts) waits for the release
 +        // (ControlMetrics.resizing). Only when a step still costs past 33 ms, the median of the last five (from the new
@@ -10237,7 +10249,13 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +        property real stepAt: 0
 +        property var stepCosts: []
 +        readonly property real stepCost: stepCosts.length ? stepCosts[stepCosts.length-1] : 0
-+        onResizingChanged: { holdContent=false; stepAt=0; if(resizing) stepCosts=[]; M.ControlMetrics.resizing=resizing }
++        onResizingChanged: {
++            holdContent=false
++            stepAt=0
++            if (resizing) stepCosts=[]
++            else viewportPage=""
++            M.ControlMetrics.resizing=resizing
++        }
 +        function stepped() { if(resizing) { stepAt=Date.now(); root.requestUpdate() } }
 +        Connections {
 +            target: workspace.resizing && workspace.stepAt>0 ? root : null
@@ -10258,16 +10276,16 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            for (let i=0; i<hostPanels.count; i++) { const p=hostPanels.itemAt(i); if(p) list.push(p) }
 +            return list
 +        }
-@@ -537,0 +775,3 @@
+@@ -537,0 +784,3 @@
 +        // Over an existing card the preview owns the projected rectangle.
 +        // Resize the neighbours once, during landing, not on each hover.
 +        readonly property var reflowTarget: dragTarget?.anchor ? null : dragTarget
-@@ -539 +779,3 @@
+@@ -539 +788,3 @@
 -        function tabMembers(zone) { const r=revision; return members(zone).filter(p=>!(stacks[zone] || []).includes(p.panelId)) }
 +        // A card carried leaves its group at once (Daniel 18/12/2026: a tab carried away takes only its own card): the
 +        // tabs left close up and the next one is shown, the carried one is back only if the carry is cancelled.
 +        function tabMembers(zone) { const r=revision; return members(zone).filter(p=>p.panelId!==draggedPanel && !(stacks[zone] || []).includes(p.panelId)) }
-@@ -545 +787,14 @@
+@@ -545 +796,14 @@
 -        function sliceList(zone, target=dragTarget) {
 +        // The centre, the cards and the resize handles share the same three lists.
 +        // Drag previews still need a separate, hypothetical placement.
@@ -10283,13 +10301,13 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            return slices(zone, null)
 +        }
 +        function slices(zone, target) {
-@@ -561 +816 @@
+@@ -561 +825 @@
 -        function sliceRect(zone, key, target=dragTarget) {
 +        function sliceRect(zone, key, target=reflowTarget) {
-@@ -565 +820 @@
+@@ -565 +829 @@
 -            const room=(across ? whole.width : whole.height)-gap*(line.length-1)
 +            const room=Math.max(0,(across ? whole.width : whole.height)-gap*(line.length-1))
-@@ -575 +830,65 @@
+@@ -575 +839,65 @@
 -        function put(state, animate=true) { if(!state) return; settling=animate; stacks=state.stacks || {left:[],right:[],bottom:[]}; weights=state.weights || {}; leftExtent=state.left;rightExtent=state.right;bottomExtent=state.bottom;selected=state.selected;root.viewMode=state.view
 +        // Only explicitly introduced cards can be absent from older snapshots, and only withdrawn ones present (a group
 +        // of tabs turned into one card of sections, Quotario 18/12/2026). Siblings of a former single dock inherit its
@@ -10356,14 +10374,14 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                })
 +        }
 +        function put(state, animate=true) { if(!state) return; settling=animate; stacks=state.stacks; weights=state.weights; leftExtent=state.left;rightExtent=state.right;bottomExtent=state.bottom;selected=state.selected;root.viewMode=state.view
-@@ -581 +900,2 @@
+@@ -581 +909,2 @@
 -        function has(zone, target=dragTarget) { return sliceList(zone,target).length>0 }
 +        function has(zone, target=reflowTarget) { return sliceList(zone,target).length>0 }
 +        function panelFlush(id) { return root.controller.panels.find(panel => panel.id === id)?.flush === true }
-@@ -583 +903 @@
+@@ -583 +912 @@
 -        function slot(zone, target=dragTarget) {
 +        function slot(zone, target=reflowTarget) {
-@@ -584,0 +905,26 @@
+@@ -584,0 +914,26 @@
 +            return bounds(zone, has("left",target) ? leftExtent : null, has("right",target) ? rightExtent : null,
 +                          has("bottom",target) ? bottomExtent : null, bottomUnderCenter)
 +        }
@@ -10390,7 +10408,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            M.DialogSizes.sizes = Object.assign({}, M.DialogSizes.sizes, {["split:" + root.phase]: [splitRoom-size, size]})
 +        }
 +        function bounds(zone, left, right, bottom, underCenter, page=root.phase) {
-@@ -586,3 +932,8 @@
+@@ -586,3 +941,8 @@
 -            const l=has("left",target) ? Math.round(Math.min(leftExtent,width*0.32)) : 0
 -            const r=has("right",target) ? Math.round(Math.max(root.panelMinimum,Math.min(rightExtent,width*0.34))) : 0
 -            const b=has("bottom",target) ? Math.round(Math.min(bottomExtent,height*0.48)) : 0
@@ -10402,15 +10420,15 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            const b=bottom !== null && root.splitPages.includes(page) ? splitHeight(page, bottom)
 +                : bottom !== null ? Math.round(Math.min(bottom,underCenter
 +                ? Math.max(Theme.size.PANEL_MIN,height*(1-centreShare)-Theme.layout.GAP) : height*0.48)) : 0
-@@ -590 +941,3 @@
+@@ -590 +950,3 @@
 -            if(zone==="left") return Qt.rect(0,0,l,height-b-bg)
 +            // services["bottom_span"]: "wide" (Meridiana) runs the bottom under the left and the centre; "center" only
 +            // under the centre, and the left goes to the foot as the right does
 +            if(zone==="left") return Qt.rect(0,0,l,underCenter ? height : height-b-bg)
-@@ -592 +945 @@
+@@ -592 +954 @@
 -            if(zone==="bottom") return Qt.rect(0,height-b,width-r-rg,b)
 +            if(zone==="bottom") return underCenter ? Qt.rect(l+lg,height-b,width-l-lg-r-rg,b) : Qt.rect(0,height-b,width-r-rg,b)
-@@ -595,2 +948,36 @@
+@@ -595,2 +957,36 @@
 -        function selectPanel(id) { const p=panels.find(p => p.panelId===id); const next=Object.assign({},selected); next[p.zone]=id; selected=next; arrangementChanged() }
 -        function togglePanel(id) { const p=panels.find(p => p.panelId===id); if(p) { if(p.opened && !p.selected) selectPanel(id); else p.opened=!p.opened; if(p.opened) selectPanel(id); arrangementChanged() } }
 +        // A page's workspace at its first visit, as its host declared it (scaffold.workspaceFor); what it does not
@@ -10449,7 +10467,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +        } }
 +        function selectPanel(id) { const p=panels.find(p => p.panelId===id); const next=Object.assign({},selected); next[p.zone]=id; selected=next; arrangementChanged(); root.panelSelected(id) }
 +        function togglePanel(id) { const p=panels.find(p => p.panelId===id); if(p && p.phaseAllowed) { if(p.opened && !p.selected) selectPanel(id); else p.opened=!p.opened; if(p.opened) selectPanel(id); arrangementChanged() } }
-@@ -604 +991,10 @@
+@@ -604 +1000,10 @@
 -        readonly property var homeCards: ({left:"project",bottom:"checks",right:"properties"})
 +        function cardsAtEdge(zone) {
 +            const r = revision
@@ -10461,12 +10479,12 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            const last = (collapsedEdges[zone] || []).map(id => closed.find(p => p.panelId === id)).filter(Boolean)
 +            return last.length ? last : closed
 +        }
-@@ -606,2 +1002,2 @@
+@@ -606,2 +1011,2 @@
 -            const here=panels.filter(p=>p.opened && p.phaseAllowed && !p.floating && p.zone===zone)
 -            if(here.length) { collapsedEdges[zone]=here.map(p=>p.panelId); here.forEach(p=>p.opened=false) }
 +            const here = cardsAtEdge(zone)
 +            if (here.length) { collapsedEdges[zone] = here.map(p => p.panelId); here.forEach(p => p.opened = false) }
-@@ -609,5 +1005,3 @@
+@@ -609,5 +1014,3 @@
 -                // hidden by this button and not opened elsewhere since; when none is left, the side's own card
 -                let back=(collapsedEdges[zone] || []).map(id=>panels.find(p=>p.panelId===id)).filter(p=>p && !p.opened)
 -                if(!back.length) back=panels.filter(p=>p.panelId===homeCards[zone])
@@ -10475,7 +10493,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                const back = closedAtEdge(zone)
 +                back.forEach(p => p.opened = true)
 +                if (back.length === 1) selectPanel(back[0].panelId)
-@@ -624,5 +1018,2 @@
+@@ -624,5 +1027,2 @@
 -            const r=revision, shown=panels.filter(p=>p.opened && p.phaseAllowed && !p.floating && p.zone===zone)
 -            if(shown.length) return {shown:true,titles:shown.map(p=>p.title)}
 -            let back=(collapsedEdges[zone] || []).map(id=>panels.find(p=>p.panelId===id)).filter(p=>p && !p.opened)
@@ -10483,29 +10501,29 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 -            return {shown:false,titles:back.map(p=>p.title)}
 +            const shown = cardsAtEdge(zone)
 +            return {shown: !!shown.length, titles: (shown.length ? shown : closedAtEdge(zone)).map(p => p.title)}
-@@ -632,0 +1024,2 @@
+@@ -632,0 +1033,2 @@
 +            if(root.pageWorkspaces) { root.cleanScreen=false; root.shapeLayouts={}; root.shapePins={}; root.pageStates={}
 +                put(pageState(root.phase, true)); shell.layoutRestored(false); return }
-@@ -635 +1028 @@
+@@ -635 +1037 @@
 -            panels.forEach(p => p.opened=true)
 +            panels.forEach(p => p.opened=shell.hasPanel(p.panelId))
-@@ -642 +1035 @@
+@@ -642 +1044 @@
 -        function floatPanel(id) { const p=panels.find(p => p.panelId===id); p.floatX=p.x; p.floatY=p.y; p.floatWidth=p.width; p.floatHeight=p.height; p.zone="floating"; arrangementChanged() }
 +        function floatPanel(id) { const p=panels.find(p => p.panelId===id); p.floatX=p.x; p.floatY=p.y; p.floatWidth=p.width; p.floatHeight=p.height; unstack(id); p.zone="floating"; arrangementChanged() }
-@@ -653 +1046,5 @@
+@@ -653 +1055,5 @@
 -            ghostPicture.sourceItem=panel.faceItem; ghostPicture.scheduleUpdate()
 +            // The lift is the card alone, as it will stand once put down: its own title over the picture of its own
 +            // body (drawn even when it was a tab behind the one shown, DockPanel.selected), never the group's tabs.
 +            ghost.titleShown = true; ghost.flush = panel.flush; ghost.bodyMargin = panel.bodyMargin
 +            ghostPicture.sourceItem = panel.contentItem
 +            ghostPicture.scheduleUpdate()
-@@ -721 +1118 @@
+@@ -721 +1127 @@
 -                // The outline answers at once; the dwell brings the drop zone and the room made by the others.
 +                // The outline answers at once. After the dwell it shows the projected slot.
-@@ -736 +1133 @@
+@@ -736 +1142 @@
 -            const p=panels.find(p => p.panelId===draggedPanel), target=hint.shown ? pendingTarget : dragTarget || pendingTarget
 +            const p=panels.find(p => p.panelId===draggedPanel), target=pendingTarget || dragTarget
-@@ -794,21 +1191,22 @@
+@@ -794,21 +1200,22 @@
 -        DockPanel { id: project; objectName: "leftPanel"; panelId: "project"; zone: "left"; title: L.project; workspace: root.workspaceItem
 -            phaseAllowed: root.phase==="model" || root.phase==="plant"
 -            phaseLeaving: root.leavingPhase!=="" && !!workspace.phaseCards.project && !phaseAllowed
@@ -10549,7 +10567,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            }
 +        }
 +        M.Surface {
-@@ -821,44 +1219,37 @@
+@@ -821,44 +1228,44 @@
 -            radius: Theme.radius.CARD; color: Theme.colors.panel; border.color: Theme.colors.line; clip: true
 -            Loader {
 -                id: viewsTop
@@ -10599,6 +10617,11 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +            maskContent: flush; keepMaskOnResize: flush
 +            color: framed ? Theme.colors.panel : "transparent"
 +            border.color: Theme.colors.line; border.width: framed ? Theme.line.HAIR : 0
++            ResizeViewport {
++                id: viewport
++                panel: central
++                holding: workspace.viewportPage !== "" && workspace.viewportPage === root.phase
++            }
 +            Repeater {
 +                id: pages
 +                model: controller.pages
@@ -10611,9 +10634,11 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                    readonly property real pad: modelData.framed && !modelData.flush ? Theme.layout.PAD : 0
 +                    readonly property bool follows: shown && root.settledPhase===modelData.id && !workspace.draggedPanel && !(workspace.resizing && workspace.holdContent)
 +                    property real heldWidth: 0; property real heldHeight: 0
-+                    x: pad; y: pad
-+                    width: follows ? parent.width-2*pad : heldWidth
-+                    height: follows ? parent.height-2*pad : heldHeight
++                    readonly property bool pinned: shown && viewport.holding
++                    x: pad + (pinned ? viewport.x : 0)
++                    y: pad + (pinned ? viewport.y : 0)
++                    width: follows ? (pinned ? viewport.width : parent.width)-2*pad : heldWidth
++                    height: follows ? (pinned ? viewport.height : parent.height)-2*pad : heldHeight
 +                    onWidthChanged: if(follows) heldWidth=width
 +                    onHeightChanged: if(follows) heldHeight=height
 +                    property bool visited: false
@@ -10631,7 +10656,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                        const area = workspace.preparationArea(modelData.id)
 +                        heldWidth = area.width - 2 * pad
 +                        heldHeight = area.height - 2 * pad
-@@ -866,14 +1257,3 @@
+@@ -866,14 +1273,3 @@
 -                }
 -                Rectangle {
 -                    objectName: "view3dHost"; visible: root.viewMode!=="plan" && (root.viewsArrangement!=="one" || root.viewMode==="3d")
@@ -10649,7 +10674,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                    function inspectPreparation() {
 +                        const warmup = pagePreloader.item
 +                        if (warmup?.loading === phaseLoader) warmup.inspectLater.ask()
-@@ -881,41 +1261,23 @@
+@@ -881,41 +1277,23 @@
 -                    M.ToolButton { visible: !root.view3dSource.toString(); x: Theme.space.M; y: Theme.space.M; iconName: "both"; mode: "icons"; tip: L.both; onClicked: root.viewMode="both" }
 -                }
 -            }
@@ -10714,12 +10739,12 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                    sourceComponent: preloadComponent
 +                }
 +            }
-@@ -925,0 +1288 @@
+@@ -925,0 +1304 @@
 +                id: handle
-@@ -930 +1293 @@
+@@ -930 +1309 @@
 -                x: vertical ? 0 : modelData==="left" ? workspace.slot("left").width : workspace.slot("right").x-Theme.layout.GAP
 +                x: vertical ? workspace.slot("bottom").x : modelData==="left" ? workspace.slot("left").width : workspace.slot("right").x-Theme.layout.GAP
-@@ -939,2 +1302,39 @@
+@@ -939,2 +1318,42 @@
 -                onPressed: mouse => { workspace.settling=false; start=mapToItem(workspace,mouse.x,mouse.y)
 -                    extent=modelData==="left" ? workspace.leftExtent : modelData==="right" ? workspace.rightExtent : workspace.bottomExtent }
 +                readonly property bool split: vertical && root.splitPages.includes(root.phase)
@@ -10731,7 +10756,10 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                Keys.onRightPressed: if (split) workspace.keepSplit(shown() - Theme.space.XL)
 +                onDoubleClicked: if (split) { workspace.resizingBottom=false; workspace.keepSplit(workspace.splitRoom / 2) }
 +                onCanceled: { workspace.resizingBottom=false; workspace.resizing=false }
-+                onPressed: mouse => { workspace.settling=false; workspace.resizing=true
++                onPressed: mouse => {
++                    workspace.settling=false
++                    if (root.viewportPages.includes(root.phase)) workspace.viewportPage=root.phase
++                    workspace.resizing=true
 +                    if (split) {
 +                        forceActiveFocus(Qt.MouseFocusReason)
 +                        workspace.bottomExtent=shown()
@@ -10761,7 +10789,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                    else workspace.bottomExtent=Math.max(split ? workspace.splitMinimum : Theme.size.PANEL_MIN,extent-at.y+start.y)
 +                }
 +                onPressedChanged: dragGrip.track(this, pressed)
-@@ -943,4 +1343,10 @@
+@@ -943,4 +1362,10 @@
 -                    const p=mapToItem(workspace,mouse.x,mouse.y)
 -                    if(modelData==="left") workspace.leftExtent=Math.max(Theme.size.PANEL_MIN,extent+p.x-start.x)
 -                    else if(modelData==="right") workspace.rightExtent=Math.max(root.panelMinimum,extent-p.x+start.x)
@@ -10776,30 +10804,30 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                    if (workspace.resizingBottom) workspace.keepSplit(shown())
 +                    workspace.resizingBottom=false
 +                    workspace.resizing=false
-@@ -969 +1375 @@
+@@ -969 +1394 @@
 -            M.CopyLabel { id: hintText; anchors.centerIn: parent; text: L.altTabs; textStyle: "secondary"; color: Theme.colors.text2 }
 +            M.CopyLabel { id: hintText; anchors.centerIn: parent; text: shell.words.altTabs; textStyle: "secondary"; color: Theme.colors.text2 }
-@@ -976 +1382 @@
+@@ -976 +1401 @@
 -            // The promise stands at its exact final rectangle; only the surrounding cards animate.
 +            // The preview stands at its exact final rectangle even before the split.
-@@ -995 +1401 @@
+@@ -995 +1420 @@
 -                    fillColor: Theme.colors.hover
 +                    fillColor: dropZone.target?.anchor ? Qt.tint(Theme.colors.panel, Theme.colors.hover) : Theme.colors.hover
-@@ -1020 +1426,4 @@
+@@ -1020 +1445,4 @@
 -                onPressed: mouse => { workspace.settling=false; const p=mapToItem(workspace,mouse.x,mouse.y); start=across ? p.x : p.y; a=workspace.weights[modelData.first] || 1; b=workspace.weights[modelData.second] || 1 }
 +                onReleased: { workspace.resizing=false }
 +                onCanceled: { workspace.resizing=false }
 +                onPressed: mouse => { workspace.settling=false; workspace.resizing=true; const p=mapToItem(workspace,mouse.x,mouse.y); start=across ? p.x : p.y; a=workspace.weights[modelData.first] || 1; b=workspace.weights[modelData.second] || 1 }
 +                onPressedChanged: dragGrip.track(this, pressed)
-@@ -1034,0 +1444,4 @@
+@@ -1034,0 +1463,4 @@
 +                visible: sourceItem !== null
 +                // the body's picture where the lift's own body stands, under its title
 +                x: ghost.contentItem ? ghost.contentItem.x : 0
 +                y: ghost.contentItem ? ghost.contentItem.y : 0
-@@ -1052 +1465 @@
+@@ -1052 +1484 @@
 -    footer: RowLayout {
 +    footer: StatusBar {
-@@ -1056,110 +1469,18 @@
+@@ -1056,110 +1488,18 @@
 -        // R645 (Daniel 15/11/2026: «il testo e i simboli fuori scheda vorrei che avessero margine sopra quanto ne hanno
 -        // sotto»): a control's height and Theme.space.XS above and under it, and no gap over it (the cards end at its
 -        // top): its signs 10 from the cards and 10 from the window's foot (until R645 19 and 10)
@@ -10928,7 +10956,7 @@ Pannelli stabili al cambio pagina, ripristino delle schede aggiunte, proporzioni
 +                onTriggered: workspace.togglePanel(modelData.panelId) } }
 +    }
 +    Connections { target: controller; function onClosed() { root.hide() } }
-@@ -1195,6 +1515,0 @@
+@@ -1195,6 +1534,0 @@
 -    MouseArea {
 -        id: helpPicker; parent: T.Overlay.overlay; anchors.fill: parent; z: Theme.stack.PICKER
 -        visible: false; cursorShape: Qt.WhatsThisCursor

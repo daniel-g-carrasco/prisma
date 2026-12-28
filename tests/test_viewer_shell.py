@@ -81,6 +81,33 @@ class ViewerShell(unittest.TestCase):
         self.assertNotIn("export", shell.pagesShown)
 
     @unittest.skipUnless(engine_available(), "The shared IFC wheel is required")
+    def test_model_stays_fixed_while_resizing_panels(self):
+        from casa._viewport_drag import check_drag
+        from PySide6.QtTest import QSignalSpy, QTest
+
+        _app, engine, viewer = viewer_window(self)
+        window, = engine.rootObjects()
+        window.resize(1600, 1000)
+        window.show()
+        folder, _ = open_sample(self, viewer.workspace.controller)
+        viewer.workspace.preferences = folder / "workspace.json"
+        items = {item.objectName(): item for item in descendants(window.contentItem()) if item.objectName()}
+        # Put a real card under the model as well as on both sides.
+        items["panel_bcf"].setProperty("zone", "bottom")
+        window.revealPanel("bcf")
+        view = items["ifcViewport"]
+        view.run("zoomIn")
+        QTest.qWait(600)
+        self.assertFalse(view.property("autoFit"))
+        pose = QSignalSpy(view.poseChanged)
+        for edge in ("left", "right", "bottom"):
+            with self.subTest(edge=edge):
+                check_drag(self, window, items, view, edge)
+        check_drag(self, window, items, view, "left", cancel=True)
+        self.assertEqual(pose.count(), 0)
+        self.assertFalse(view.property("autoFit"))
+
+    @unittest.skipUnless(engine_available(), "The shared IFC wheel is required")
     def test_file_shortcuts_and_scene_share_one_document(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

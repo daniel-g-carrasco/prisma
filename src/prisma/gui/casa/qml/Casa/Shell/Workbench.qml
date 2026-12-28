@@ -13,6 +13,8 @@ T.ApplicationWindow {
     property var shell: controller.scaffold
     // A former split page retains its divider shares. Other pages use dock extents.
     property var splitPages: []
+    // Only these pages keep their scene coordinates while a dock edge moves.
+    property list<string> viewportPages: []
     // Hosts can reveal a card without toggling it closed, e.g. on navigation.
     signal panelSelected(string id)
     function revealPanel(id) {
@@ -730,6 +732,7 @@ T.ApplicationWindow {
         // R37 (Meridiana d338e66f): an edge or the line between two cards is being dragged: the cards hold what they
         // show (DockPanel.held), the page in the middle keeps its size and is laid out once at the release
         property bool resizing: false
+        property string viewportPage: ""
         // Daniel 21/11/2026 («vorrei che il contenuto si spostasse dinamicamente... come Electron»): the content follows
         // the border live; what costs (the tables' heights and wrapped texts) waits for the release
         // (ControlMetrics.resizing). Only when a step still costs past 33 ms, the median of the last five (from the new
@@ -740,7 +743,13 @@ T.ApplicationWindow {
         property real stepAt: 0
         property var stepCosts: []
         readonly property real stepCost: stepCosts.length ? stepCosts[stepCosts.length-1] : 0
-        onResizingChanged: { holdContent=false; stepAt=0; if(resizing) stepCosts=[]; M.ControlMetrics.resizing=resizing }
+        onResizingChanged: {
+            holdContent=false
+            stepAt=0
+            if (resizing) stepCosts=[]
+            else viewportPage=""
+            M.ControlMetrics.resizing=resizing
+        }
         function stepped() { if(resizing) { stepAt=Date.now(); root.requestUpdate() } }
         Connections {
             target: workspace.resizing && workspace.stepAt>0 ? root : null
@@ -1221,6 +1230,11 @@ T.ApplicationWindow {
             maskContent: flush; keepMaskOnResize: flush
             color: framed ? Theme.colors.panel : "transparent"
             border.color: Theme.colors.line; border.width: framed ? Theme.line.HAIR : 0
+            ResizeViewport {
+                id: viewport
+                panel: central
+                holding: workspace.viewportPage !== "" && workspace.viewportPage === root.phase
+            }
             Repeater {
                 id: pages
                 model: controller.pages
@@ -1233,9 +1247,11 @@ T.ApplicationWindow {
                     readonly property real pad: modelData.framed && !modelData.flush ? Theme.layout.PAD : 0
                     readonly property bool follows: shown && root.settledPhase===modelData.id && !workspace.draggedPanel && !(workspace.resizing && workspace.holdContent)
                     property real heldWidth: 0; property real heldHeight: 0
-                    x: pad; y: pad
-                    width: follows ? parent.width-2*pad : heldWidth
-                    height: follows ? parent.height-2*pad : heldHeight
+                    readonly property bool pinned: shown && viewport.holding
+                    x: pad + (pinned ? viewport.x : 0)
+                    y: pad + (pinned ? viewport.y : 0)
+                    width: follows ? (pinned ? viewport.width : parent.width)-2*pad : heldWidth
+                    height: follows ? (pinned ? viewport.height : parent.height)-2*pad : heldHeight
                     onWidthChanged: if(follows) heldWidth=width
                     onHeightChanged: if(follows) heldHeight=height
                     property bool visited: false
@@ -1308,7 +1324,10 @@ T.ApplicationWindow {
                 Keys.onRightPressed: if (split) workspace.keepSplit(shown() - Theme.space.XL)
                 onDoubleClicked: if (split) { workspace.resizingBottom=false; workspace.keepSplit(workspace.splitRoom / 2) }
                 onCanceled: { workspace.resizingBottom=false; workspace.resizing=false }
-                onPressed: mouse => { workspace.settling=false; workspace.resizing=true
+                onPressed: mouse => {
+                    workspace.settling=false
+                    if (root.viewportPages.includes(root.phase)) workspace.viewportPage=root.phase
+                    workspace.resizing=true
                     if (split) {
                         forceActiveFocus(Qt.MouseFocusReason)
                         workspace.bottomExtent=shown()

@@ -10,6 +10,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 
 from ._surface_probe import APP
+from ._viewport_drag import check_drag
 from .shell_fixtures.workbench import FIXTURES, WorkbenchFixture
 
 PANEL = QUrl.fromLocalFile(str(FIXTURES / 'panel.qml'))
@@ -28,6 +29,26 @@ def walk(item):
 
 
 class PanelDragTests(WorkbenchFixture, unittest.TestCase):
+    def test_only_viewports_stay_in_place_until_release_or_cancel(self):
+        panels = [{'id': key, 'title': key, 'source': PANEL} for key in ('project', 'properties', 'checks')]
+        ctl, window, _ = self.make(extra_services={'panels': panels, 'layout_pins': {'checks_open': True}},
+                                   window_size=(1600, 1000))
+        self.assertTrue(window.setProperty('viewportPages', ['first']))
+        QTest.qWait(600)
+        items = {i.objectName(): i for i in walk(window.contentItem())}
+        page = items['page_first'].property('item')
+        for edge in ('left', 'right', 'bottom'):
+            with self.subTest(edge=edge):
+                check_drag(self, window, items, page, edge)
+        check_drag(self, window, items, page, 'left', cancel=True)
+        width = page.width()
+        window.resize(window.width() + 40, window.height())
+        QTest.qWait(100)
+        self.assertEqual(page.width(), width + 40)
+        self.assertTrue(ctl.select_page('second'))
+        QTest.qWait(600)
+        check_drag(self, window, items, items['page_second'].property('item'), 'left', fixed=False)
+
     def test_one_layout_for_many_moves(self):
         panels = [{'id': 'project', 'title': 'Synthetic tree', 'source': PANEL}]
         _ctl, window, _ = self.make(extra_services={'panels': panels})
